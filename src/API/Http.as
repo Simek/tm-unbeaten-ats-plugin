@@ -35,53 +35,45 @@ Json::Value@ CallClubApiPath(const string &in path) {
     return FetchClubEndpoint(NadeoServices::BaseURLMeet() + path);
 }
 
-Json::Value@ CallMapMonitorApiPath(const string &in path) {
-    AssertGoodPath(path);
-    // auto token = MM_Auth::GetCachedToken();
-    auto url = MM_API_ROOT + path;
-    trace("[CallMapMonitorApiPath] Requesting: " + url);
-    auto req = Net::HttpRequest();
-    req.Url = MM_API_ROOT + path;
-    req.Headers['User-Agent'] = 'MapInfo/Openplanet-Plugin/contact=@XertroV';
-    // req.Headers['Authorization'] = 'openplanet ' + token;
-    req.Method = Net::HttpMethod::Get;
-    req.Start();
-    while(!req.Finished()) { yield(); }
-    return Json::Parse(req.String());
-}
+class HttpRequest {
+    Net::HttpRequest@ Req;
 
-Json::Value@ AuthMapMonitor(const string &in token) {
-    auto url = MM_API_ROOT + "/auth/openplanet";
-    trace("[CallMapMonitorApiPath] Requesting: " + url);
-    auto req = Net::HttpRequest();
-    req.Url = url;
-    req.Headers['User-Agent'] = 'MapInfo/Openplanet-Plugin/contact=@XertroV';
-    req.Headers['Content-Type'] = 'application/json';
-    req.Method = Net::HttpMethod::Post;
-    auto body = Json::Object();
-    body["token"] = token;
-    req.Body = Json::Write(body);
-    req.Start();
-    while(!req.Finished()) { yield(); }
-    return Json::Parse(req.String());
-}
+    HttpRequest(Net::HttpRequest@ &in req) {
+        @Req = req;
+    }
 
-Json::Value@ CallMapMonitorApiPathAuthorized(const string &in path, const Net::HttpMethod &in method, const Json::Value@ &in payload, bool &out success) {
-    AssertGoodPath(path);
-    auto url = MM_API_ROOT + path;
-    trace("[CallMapMonitorApiPath] Requesting: " + url);
-    auto token = MapMonitor::GetAuthToken();
-    auto req = Net::HttpRequest();
-    req.Url = MM_API_ROOT + path;
-    req.Headers['User-Agent'] = 'MapInfo/Openplanet-Plugin/contact=@XertroV';
-    req.Headers['Authorization'] = 'Bearer ' + token;
-    req.Headers['Content-Type'] = 'application/json';
-    req.Method = method;
-    req.Body = Json::Write(payload);
-    req.Start();
-    while(!req.Finished()) { yield(); }
-    success = req.ResponseCode() == 200;
-    return Json::Parse(req.String());
+    HttpRequest(const string &in baseUrl, const string &in path, const Net::HttpMethod &in method = Net::HttpMethod::Get, const Json::Value@ &in payload = null) {
+        AssertGoodPath(path);
+        auto req = Net::HttpRequest();
+        req.Url = baseUrl + path;
+        req.Headers["User-Agent"] = "UnbeatenATs/Openplanet-Plugin/contact=@teggot/contact=teggot@proton.me";
+        req.Method = method;
+        if (payload !is null) {
+            req.Headers["Content-Type"] = "application/json";
+            req.Body = Json::Write(payload);
+        }
+        @Req = req;
+    }
+
+    HttpRequest@ WithAuth(const string &in bearerAuth) {
+        Req.Headers["Authorization"] = "Bearer " + bearerAuth;
+        return this;
+    }
+
+    HttpRequest@ Start() {
+        trace("[HttpRequest::Start] Requesting: " + Req.Url);
+        Req.Start();
+        return this;
+    }
+
+    HttpRequest@ Wait() {
+        while(!Req.Finished()) { yield(); }
+        return this;
+    }
+
+    Json::Value@ Run() {
+        return Json::Parse(Start().Wait().Req.String());
+    }
 }
 
 // Ensure we aren't calling a bad path
@@ -96,11 +88,10 @@ const string LengthAndOffset(uint length, uint offset) {
     return "length=" + length + "&offset=" + offset;
 }
 
-
 Net::HttpRequest@ PluginRequest(const string &in url) {
     auto r = Net::HttpRequest();
     r.Url = url;
-    r.Headers['User-Agent'] = "TM_Plugin:" + Meta::ExecutingPlugin().Name + " / contact=@XertroV,m@xk.io / client_version=" + Meta::ExecutingPlugin().Version;
+    r.Headers["User-Agent"] = "TM_Plugin:" + Meta::ExecutingPlugin().Name + " / contact=@XertroV,m@xk.io / client_version=" + Meta::ExecutingPlugin().Version;
     return r;
 }
 

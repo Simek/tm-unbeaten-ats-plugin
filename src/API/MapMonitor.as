@@ -61,56 +61,67 @@ const string MM_API_ROOT {
 }
 
 namespace MapMonitor {
+    Json::Value@ AuthMapMonitor(const string &in token) {
+        auto body = Json::Object();
+        body["token"] = token;
+        return HttpRequest(MM_API_ROOT, "/auth/openplanet", Net::HttpMethod::Post, body).Run();
+    }
+
     Json::Value@ GetNbPlayersForMap(const string &in mapUid) {
-        return CallMapMonitorApiPath('/map/' + mapUid + '/nb_players/refresh');
+        return HttpRequest("/map/" + mapUid + "/nb_players/refresh").Run();
     }
 
     int GetNextMapByTMXTrackID(int TrackID) {
-        return CallMapMonitorApiPath('/tmx/' + TrackID + '/next')["next"];
+        return HttpRequest(MM_API_ROOT, "/tmx/" + TrackID + "/next").Run()["next"];
     }
 
     Json::Value@ GetUnbeatenATsInfo() {
         if (S_API_Choice == UnbeatenATsAPI::Teggots_API) {
-            return CallMapMonitorApiPath('/tmx/unbeaten_ats/v2');
+            return HttpRequest(MM_API_ROOT, "/tmx/unbeaten_ats/v2").Run();
         } else {
-            return CallMapMonitorApiPath('/tmx/unbeaten_ats');
+            return HttpRequest(MM_API_ROOT, "/tmx/unbeaten_ats").Run();
         }
     }
 
     Json::Value@ GetUnbeatenLeaderboard() {
-        return CallMapMonitorApiPath('/tmx/unbeaten_ats/leaderboard');
+        return HttpRequest(MM_API_ROOT, "/tmx/unbeaten_ats/leaderboard").Run();
     }
 
     Json::Value@ GetUnbeatenInfoFor(int TrackID) {
-        return CallMapMonitorApiPath('/tmx/unbeaten_ats/' + TrackID);
+        return HttpRequest(MM_API_ROOT, "/tmx/unbeaten_ats/" + TrackID).Run();
     }
 
     Json::Value@ GetUnbeatenInfoUrlFor(int TrackID) {
-        return MM_API_ROOT + '/tmx/unbeaten_ats/' + TrackID;
+        return MM_API_ROOT + "/tmx/unbeaten_ats/" + TrackID;
     }
 
     Json::Value@ GetRecentlyBeatenATsInfo() {
-        return CallMapMonitorApiPath('/tmx/recently_beaten_ats');
+        return HttpRequest(MM_API_ROOT, "/tmx/recently_beaten_ats").Run();
+    }
+
+    void NotifyMapBeaten(const string &in TrackUid) {
+        if (S_API_Choice != UnbeatenATsAPI::Teggots_API) return;
+        HttpRequest(MM_API_ROOT, "/maps/" + TrackUid + "/notify").Start().Wait();
     }
 
     bool ReportMap(int TrackID, const string &in reason) {
         Json::Value@ payload = Json::Object();
         payload["reason"] = reason;
-        bool success;
-        CallMapMonitorApiPathAuthorized('/management/report_map/' + TrackID, Net::HttpMethod::Post, payload, success);
-        return success;
+        auto req = HttpRequest(MM_API_ROOT, "/management/report_map/" + TrackID, Net::HttpMethod::Post, payload).WithAuth(GetAuthToken());
+        req.Start().Wait();
+        return req.Req.ResponseCode() == 200;
     }
 
     bool RemoveMyCommunityNote(int TrackID) {
-        bool success;
-        CallMapMonitorApiPathAuthorized('/management/report_map/' + TrackID, Net::HttpMethod::Delete, null, success);
-        return success;
+        auto req = HttpRequest(MM_API_ROOT, "/management/report_map/" + TrackID, Net::HttpMethod::Delete).WithAuth(GetAuthToken());
+        req.Start().Wait();
+        return req.Req.ResponseCode() == 200;
     }
 
     bool AddMissingMap(int TrackID) {
-        bool success;
-        CallMapMonitorApiPathAuthorized('/management/add_missing_map/' + TrackID, Net::HttpMethod::Post, null, success);
-        return success;
+        auto req = HttpRequest(MM_API_ROOT, "/management/add_missing_map/" + TrackID, Net::HttpMethod::Post).WithAuth(GetAuthToken());
+        req.Start().Wait();
+        return req.Req.ResponseCode() == 200;
     }
 
     string MapUrl(int TrackID) {
@@ -121,7 +132,7 @@ namespace MapMonitor {
     string g_mmAuthToken = "";
 
     const bool IsUserTrusted() {
-        return CallMapMonitorApiPath("/auth/is-trusted/" + NadeoServices::GetAccountID());
+        return HttpRequest(MM_API_ROOT, "/auth/is-trusted/" + NadeoServices::GetAccountID()).Run();
     }
 
     const string GetAuthToken() {

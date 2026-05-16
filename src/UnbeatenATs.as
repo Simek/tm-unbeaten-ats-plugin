@@ -10,6 +10,47 @@ void GetUnbeatenATsInfo() {
     updatingATs = false;
 }
 
+class MapRecord {
+    string MapUid;
+    int Score;
+    MapRecord(const string &in mapUid, const int score) {
+        MapUid = mapUid;
+        Score = score;
+    }
+
+    void NotifyMapMonitor() {
+        startnew(CoroutineFunc(RunNotifyMapMonitor));
+    }
+    void RunNotifyMapMonitor() {
+        if (S_API_Choice != UnbeatenATsAPI::Teggots_API) return;
+
+        if (g_UnbeatenATs !is null) {
+            // Already beaten
+            if (!g_UnbeatenATs.uidMap.Exists(MapUid)) return;
+            auto map = cast<UnbeatenATMap@>(g_UnbeatenATs.uidMap[MapUid]);
+            if (map is null || map.AuthorTime == -1 || Score > map.AuthorTime) return;
+        } else {
+            auto app = GetApp();
+            if (app is null || app.Editor !is null) return;
+
+            auto map = app.RootMap;
+            if (map is null) return;
+            auto pg = cast<CSmArenaClient>(app.CurrentPlayground);
+            if (pg !is null && pg.Arena.Players.Length == 0) return;
+
+            if (map.MapInfo.MapUid == MapUid) return;
+            if (!map.MapType.Contains("Race")) return;
+
+            // Not beaten
+            if (map.TMObjective_AuthorTime < Score) return;
+        }
+
+        MapMonitor::NotifyMapBeaten(MapUid);
+    }
+}
+
+MapRecord@[] g_mapRecordQueue = {};
+
 UnbeatenATsData@ g_UnbeatenATs = null;
 
 void _GetUnbeatenATsInfo() {
@@ -38,6 +79,8 @@ class UnbeatenATsData {
     UnbeatenATMap@[] recentlyBeaten200k;
     UnbeatenATMap@[] recentlyBeaten300k;
 
+    dictionary uidMap;
+
     UnbeatenATsData() {
         StartRefreshData();
     }
@@ -48,6 +91,7 @@ class UnbeatenATsData {
         maps = {};
         legitMapsCount = 0;
         keys = {};
+        uidMap = {};
         hiddenMaps = {};
         filteredMaps = {};
         filteredHiddenMaps = {};
@@ -98,6 +142,7 @@ class UnbeatenATsData {
         for (uint i = 0; i < tracks.Length; i++) {
             auto track = tracks[i];
             auto map = UnbeatenATMap(track, keys);
+            uidMap[map.TrackUID] = @map;
             if (map.IsHidden) hiddenMaps.InsertLast(map);
             else {
                 maps.InsertLast(map);

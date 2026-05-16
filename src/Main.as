@@ -6,6 +6,9 @@ void Main() {
         NotifyWarning("This plugin requires permission to play local maps");
         return;
     }
+    if (S_API_Choice == UnbeatenATsAPI::Teggots_API) {
+        CrowdSource::InstallHook();
+    }
     startnew(LoadPlayedTracks);
     startnew(PopulateTmxTags);
     startnew(GetAuthorLoginLoop);
@@ -16,7 +19,7 @@ void Main() {
 void OnDestroyed() { Unload(); }
 void OnDisabled() { Unload(); }
 void Unload() {
-
+     CrowdSource::UninstallHook();
 }
 
 void MapMonitorCheckIfUserIsTrusted() {

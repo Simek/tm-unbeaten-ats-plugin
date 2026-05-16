@@ -638,7 +638,7 @@ namespace ReportMapDialog {
         bool isSubmitting = false;
 
         Modal(UnbeatenATMap@ map) {
-            super("Report Map###" + map.TrackID);
+            super("Report Map##" + map.TrackID);
             @this.map = map;
         }
 
@@ -706,7 +706,7 @@ namespace AddMissingMapDialog {
         bool isSubmitting = false;
 
         Modal() {
-            super("Add missing map###");
+            super("Add missing map##");
         }
 
         void Draw() override {
