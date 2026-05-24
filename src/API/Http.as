@@ -44,8 +44,16 @@ class HttpRequest {
 
     HttpRequest(const string &in baseUrl, const string &in path, const Net::HttpMethod &in method = Net::HttpMethod::Get, const Json::Value@ &in payload = null) {
         AssertGoodPath(path);
+        Init(baseUrl + path, method, payload);
+    }
+
+    HttpRequest(const string &in url, const Net::HttpMethod &in method = Net::HttpMethod::Get, const Json::Value@ &in payload = null) {
+        Init(url, method, payload);
+    }
+
+    void Init(const string &in url, const Net::HttpMethod &in method = Net::HttpMethod::Get, const Json::Value@ &in payload = null) {
         auto req = Net::HttpRequest();
-        req.Url = baseUrl + path;
+        req.Url = url;
         req.Headers["User-Agent"] = "UnbeatenATs/Openplanet-Plugin/contact=@teggot/contact=teggot@proton.me";
         req.Method = method;
         if (payload !is null) {
@@ -61,7 +69,9 @@ class HttpRequest {
     }
 
     HttpRequest@ Start() {
-        trace("[HttpRequest::Start] Requesting: " + Req.Url);
+#if !RELEASE
+        trace("[HttpRequest::Start] Requesting: " + tostring(Req.Method) + " " + Req.Url);
+#endif
         Req.Start();
         return this;
     }
@@ -72,7 +82,11 @@ class HttpRequest {
     }
 
     Json::Value@ Run() {
-        return Json::Parse(Start().Wait().Req.String());
+        Start().Wait();
+        if (Req.ResponseCode() >= 400) {
+           warn(Req.Url + " failed with: " + Req.ResponseCode() + " " + Req.Error());
+        }
+        return Json::Parse(Req.String());
     }
 }
 

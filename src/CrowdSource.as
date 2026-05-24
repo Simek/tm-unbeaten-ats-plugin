@@ -43,23 +43,25 @@ namespace CrowdSource {
         return true;
     }
 
-    bool installed = false;
+    bool g_installed = false;
 
     void InstallHook() {
-        if (installed) return;
+        if (g_installed) return;
         try {
             Dev::InterceptProc("CNetScriptHttpManager", "Destroy", HookFn);
-            installed = true;
+            g_installed = true;
+            trace("LBHook was installed");
         } catch {
             warn("Failed to install http request hook: " + getExceptionInfo());
         }
     }
 
     void UninstallHook() {
-        if (!installed) return;
+        if (!g_installed) return;
         try {
-            Dev::InterceptProc("CNetScriptHttpManager", "Destroy", HookFn);
-            installed = true;
+            Dev::ResetInterceptProc("CNetScriptHttpManager", "Destroy");
+            g_installed = false;
+            trace("LBHook was uninstalled");
         } catch {
             warn("Failed to uninstall http request hook: " + getExceptionInfo());
         }

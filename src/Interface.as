@@ -8,6 +8,9 @@ int S_MainSelectedTab = 0;
 
 TabGroup@ RootTabGroup = CreateRootTabGroup();
 
+[Setting hidden]
+vec2 g_mainWindowSize = vec2(1150, 600);
+
 void UI_Main_Render() {
     if (!g_showWindow) return;
     if (g_UnbeatenATs is null && !updatingATs) {
@@ -24,8 +27,11 @@ void UI_Main_Render() {
        UI::g_fieldStack.RemoveRange(0, UI::g_fieldStack.Length);
     }
 
-    UI::SetNextWindowSize(1150, 600, UI::Cond::Appearing);
+    UI::SetNextWindowSize(uint(g_mainWindowSize.x), uint(g_mainWindowSize.y), UI::Cond::Appearing);
     if (UI::Begin(MenuTitle, g_showWindow, UI::WindowFlags::NoCollapse)) {
+        const auto sz = UI::GetWindowSize();
+        g_mainWindowSize = sz / UI::GetScale();
+
         if (g_UnbeatenATs is null || !g_UnbeatenATs.LoadingDone) {
             UI::Text("Loading Unbeaten ATs...");
         } else {
@@ -46,7 +52,8 @@ TabGroup@ CreateRootTabGroup() {
     RecentlyBeatenMapsTab(root);
     ListHiddenMapsTab(root);
     // UnbeatenATRoomsTab(root);
-    // LookupMapTab(root);
+    GridModeTab(root);
+    MapInfoTab(root);
     TogetherTab(root);
     LeaderboardTab(root);
     AboutTab(root);
@@ -86,7 +93,13 @@ class ListMapsTab : Tab {
         DrawOldAPIWarning();
 
         DrawUnbeatenTracksCount();
+        UI::SameLine();
         DrawRefreshButton();
+
+        UI::SameLine();
+        if (UI::Button(Icons::Kenney::Grid + " Generate grid")) {
+            g_setSelectedTab = "Grid Mode";
+        }
 
         if (g_isUserTrusted) {
             UI::SameLine();
@@ -95,6 +108,8 @@ class ListMapsTab : Tab {
             }
         }
 
+        UI::SameLine();
+        UI::Text("|");
         UI::SameLine();
         g_UnbeatenATs.DrawFilters();
 
@@ -130,7 +145,7 @@ class ListMapsTab : Tab {
 
 class ListHiddenMapsTab : Tab {
     ListHiddenMapsTab(TabGroup@ parent) {
-        super(parent, "List Impossible Maps", "");
+        super(parent, "Impossible Maps", "");
     }
     ListHiddenMapsTab(TabGroup@ parent, const string &in name, const string &in icon) {
         super(parent, name, icon);
@@ -153,8 +168,11 @@ class ListHiddenMapsTab : Tab {
         UI::AlignTextToFramePadding();
         DrawOldAPIWarning();
         UI::Text("# Impossible Unbeaten Tracks: " + g_UnbeatenATs.hiddenMaps.Length + " (Filtered: "+g_UnbeatenATs.filteredHiddenMaps.Length+")");
+        UI::SameLine();
         DrawRefreshButton();
 
+        UI::SameLine();
+        UI::Text("|");
         UI::SameLine();
         g_UnbeatenATs.DrawFilters();
 
@@ -191,9 +209,8 @@ class ListHiddenMapsTab : Tab {
 
 
 void DrawRefreshButton() {
-    UI::SameLine();
     UI::BeginDisabled(S_API_Choice == UnbeatenATsAPI::XertroVs_API && g_UnbeatenATs.LoadingDoneTime + (5 * 60 * 1000) > int(Time::Now));
-    if (UI::Button("Refresh")) {
+    if (UI::Button(Icons::Refresh + " Refresh")) {
         g_UnbeatenATs.StartRefreshData();
     }
     UI::EndDisabled();
@@ -220,15 +237,16 @@ enum RecentlyBeatenList {
 class RecentlyBeatenMapsTab : ListMapsTab {
 
     RecentlyBeatenMapsTab(TabGroup@ parent) {
-        super(parent, "Recently Beaten ATs", "");
+        super(parent, "Recently Beaten", "");
     }
 
-    RecentlyBeatenList showList = RecentlyBeatenList::First_100k_Only;
+    RecentlyBeatenList showList = RecentlyBeatenList::All;
 
     void DrawTable() override {
         UI::AlignTextToFramePadding();
         DrawOldAPIWarning();
         UI::Text("Recently Beaten ATs:");
+        UI::SameLine();
         DrawRefreshButton();
 
         if (UI::BeginCombo("Track List", tostring(showList))) {
@@ -308,75 +326,32 @@ class PlayRandomTab : Tab {
         UI::AlignTextToFramePadding();
         DrawOldAPIWarning();
         DrawUnbeatenTracksCount();
+        UI::SameLine();
         DrawRefreshButton();
-        UI::Separator();
+        UI::SameLine();
+        UI::Text("|");
+        UI::SameLine();
         g_UnbeatenATs.DrawFilters();
-        UI::AlignTextToFramePadding();
-
+        UI::Separator();
         if (chosen is null) {
             if (UI::Button("Pick a Random Map")) {
                 PickRandom();
             }
         } else {
             UI::AlignTextToFramePadding();
-            if (chosen.Reported.Length > 0) {
-                if (UI::Button("\\$f60" + Icons::ExclamationTriangle)) {
-                    MapNotesDialog::OpenNew(chosen.Reported);
-                };
-                chosen.AddReportedTooltip();
-                UI::SameLine();
-            }
-            UI::Text("Name: " + chosen.Track_Name);
-            UI::Text("Mapper: " + chosen.AuthorDisplayName);
-            UI::Text("TMX: " + chosen.TrackID);
-            if (chosen.UploadedTimestamp != 0) {
-                auto diff = Math::Ceil((Time::get_Stamp() - chosen.UploadedTimestamp) / 60 / 60 / 24) ;
-                UI::Text("Uploaded AT: " + Time::FormatString("%Y-%m-%d", chosen.UploadedTimestamp) + " (~ " + diff + " days ago)");
-            }
-            UI::Text("Tags: " + chosen.TagNames);
-            UI::AlignTextToFramePadding();
-            UI::Text("AT: ");
-            UI::SameLine();
-            chosen.DrawATTime();
-            if (chosen.WR > 0)
-                UI::Text("WR: " + Time::Format(chosen.WR) + " (+"+Time::Format(chosen.WR - chosen.AuthorTime)+")");
-            else
-                UI::Text("WR: --");
-            if (chosen.NbPlayers == -1) {
-                UI::Text("# Players: unknown (?)");
-                AddSimpleTooltip("Server refreshes player count only every so often and for some maps it's not even available", 600);
-            } else {
-                UI::Text("# Players: " + chosen.NbPlayers);
-            }
-            if (UI::Button("Play Now")) {
-                startnew(CoroutineFunc(chosen.OnClickPlayMapCoro));
-            }
-            UI::SameLine();
-            if (UI::ButtonColored("Open in editor", 0.6)) {
-                startnew(CoroutineFunc(chosen.OnClickEditMapCoro));
-            }
+            chosen.DrawMapInfoStart();
             UI::SameLine();
             if (UI::ButtonColored("Reroll", 0.3)) {
                 startnew(CoroutineFunc(PickRandom));
             }
+            chosen.DrawMapInfoEnd();
             if (chosen is null) return;
-
-            UI::Separator();
-            Together::DrawPlayTogetherButton(chosen);
-            if (chosen.IsTooBigForRoom()) {
-                UI::SameLine();
-                UI::Text("Map file is too big to load into a room (you can still try to load it into a room, but it will probably fail)");
-            }
 #if DEV
             UI::Text("Curr Rules Time: " + GetServerCurrentRulesElapsedMillis());
             UI::Text("Rules Start: " + GetRulesStartTime());
             UI::Text("Rules Now: " + PlaygroundNow());
             UI::Text("Rules End: " + GetRulesEndTime());
 #endif
-
-            UI::Separator();
-            UI::Text("Links:");
-            chosen.DrawLinkButtons();
         }
     }
 
@@ -389,6 +364,37 @@ class PlayRandomTab : Tab {
         }
     }
 }
+
+string g_selectedMapUid = "";
+
+class MapInfoTab : Tab {
+    MapInfoTab(TabGroup@ parent) {
+        super(parent, "Map Info", "");
+    }
+
+    void DrawInner() override {
+        UI::AlignTextToFramePadding();
+        DrawOldAPIWarning();
+        DrawRefreshButton();
+
+        if (g_UnbeatenATs is null || !g_MapDB.Exists(g_selectedMapUid)) {
+            UI::AlignTextToFramePadding();
+            UI::Text("No map is selected");
+            return;
+        }
+
+        auto map = cast<UnbeatenATMap@>(g_MapDB[g_selectedMapUid]);
+        if (map is null) {
+            UI::AlignTextToFramePadding();
+            UI::Text("No map is selected");
+            return;
+        }
+
+        map.DrawMapInfoStart();
+        map.DrawMapInfoEnd();
+    }
+}
+
 
 class LeaderboardTab : Tab {
     LeaderboardTab(TabGroup@ parent) {
@@ -475,6 +481,222 @@ class UnbeatenATRoomsTab : Tab {
     }
 }
 
+const uint MAX_GRID_SIZE = 10;
+
+class GridModeTab : Tab {
+    GridModeTab(TabGroup@ parent) {
+        super(parent, "Grid Mode", "");
+    }
+    GridModeTab(TabGroup@ parent, const string &in name, const string &in icon) {
+        super(parent, name, icon);
+    }
+
+    void DrawInner() override {
+        if (g_UnbeatenATs is null || !g_UnbeatenATs.LoadingDone) {
+            UI::Text("Loading Unbeaten ATs...");
+            return;
+        }
+
+        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.25, .25, .25, .5));
+        DrawTable();
+        UI::PopStyleColor();
+    }
+
+    int tableFlags = UI::TableFlags::SizingStretchProp | UI::TableFlags::Resizable | UI::TableFlags::RowBg | UI::TableFlags::ScrollY;
+
+    Image::Ref@ image;
+
+    uint GridSize = 8;
+
+    bool IsLoading = false;
+
+    string GridCode = "";
+
+    void DoOpenGridByCode() {
+        const auto grid = GridMode::FetchGrid(GridCode);
+        if (grid !is null) {
+            grid.Open();
+            GridCode = "";
+        } else {
+            NotifyError("Grid not found");
+        }
+        IsLoading = false;
+    }
+    void DoOpenGrid(const string &in uid) {
+        const auto grid = GridMode::FetchGrid(uid);
+        if (grid !is null) {
+            grid.Open();
+        } else {
+            NotifyError("Something when wrong when joining grid");
+        }
+        IsLoading = false;
+    }
+
+    int TabFlags = UI::TabItemFlags::NoCloseWithMiddleMouseButton | UI::TabItemFlags::NoReorder;
+
+    void DrawTable() {
+        UI::AlignTextToFramePadding();
+        DrawOldAPIWarning();
+
+        DrawUnbeatenTracksCount();
+        UI::SameLine();
+        DrawRefreshButton();
+        UI::SameLine();
+        UI::Text("|");
+        UI::SameLine();
+        g_UnbeatenATs.DrawFilters(overrideDefault: true);
+
+        UI::Separator();
+
+        UI::Text("Maps are selected based on currently applied filters in \"List Maps\" tab.");
+        UI::Text("\\$f70" + Icons::ExclamationTriangle + " Its highly recommened to refresh map pool before generating grid. Last refresh happened " + Time::Format((Time::Now - g_UnbeatenATs.LoadingDoneTime), false, true, true) + " ago");
+        if (UI::Button((GridMode::g_currentGrid !is null && !GridMode::g_currentGrid.IsPublished()) ? "Reroll grid" : "Generate grid")) {
+           g_UnbeatenATs.GenerateGrid(GridSize, GridMode::g_currentGrid is null ? "Unbeaten ATs" : GridMode::g_currentGrid.Name);
+        }
+        AddSimpleTooltip("Maps are selected based on currently applied filters in \"List Maps\" tab.", 600);
+
+        UI::SameLine();
+        UI::FieldName("Grid Size: ", 0);
+        UI::SetNextItemWidth(80);
+        if (UI::BeginCombo("##GridSize", GridSize + "x" + GridSize)) {
+            for (int i = 2; i <= MAX_GRID_SIZE; i++) {
+                if (UI::Selectable(i + "x" + i, i == GridSize)) {
+                    GridSize = i;
+                }
+            }
+            UI::EndCombo();
+        }
+
+        if (GridMode::g_currentGrid !is null && !GridMode::g_currentGrid.IsPublished()) {
+            UI::Separator();
+            UI::AlignTextToFramePadding();
+            UI::Text("You have a pending grid. Other people wont see it untill you publish it.");
+            UI::BeginDisabled(GridMode::g_currentGrid.IsPublishing);
+            UI::AlignTextToFramePadding();
+            UI::FieldName("Grid name: ", 0);
+            UI::SetNextItemWidth(300);
+            GridMode::g_currentGrid.Name = UI::InputText("##newGridName", GridMode::g_currentGrid.Name);
+            bool isValid = GridMode::g_currentGrid.Name.Length > 0 && GridMode::g_currentGrid.Name.Length < 100;
+            if (isValid) {
+                UI::PushStyleColor(UI::Col::Button, vec4(.2, .7, .1, .5));
+                if (UI::Button("Publish grid")) {
+                    GridMode::g_currentGrid.Publish();
+                }
+                UI::PopStyleColor();
+            } else {
+                UI::PushStyleColor(UI::Col::Button, vec4(.4, .2, .0, .5));
+                UI::Button("Publish grid");
+                UI::PopStyleColor();
+                AddSimpleTooltip("Please enter grid name to publish it");
+            }
+            UI::EndDisabled();
+            if (!isValid && GridMode::g_currentGrid.Name.Length != 0) {
+                UI::SameLine();
+                UI::Text("\\$f60" + Icons::ExclamationTriangle + " name is too long. Max 100 chars." );
+            }
+            UI::SameLine();
+            if (GridMode::g_fullGridShow && UI::Button("Hide pending grid")) {
+                GridMode::g_fullGridShow = false;
+            } else if (!GridMode::g_fullGridShow && UI::Button("Show pending grid")) {
+                GridMode::g_fullGridShow = true;
+            }
+            UI::SameLine();
+            if (UI::Button("Discard pending grid")) {
+                GridMode::g_currentGrid.Leave();
+            }
+        }
+        UI::Separator();
+
+        UI::AlignTextToFramePadding();
+        UI::FieldName("Open grid by code: ", 0);
+        UI::SetNextItemWidth(100);
+        UI::BeginDisabled(IsLoading);
+        GridCode = UI::InputText("##GridCode", GridCode).Trim();
+        UI::SameLine();
+        UI::BeginDisabled(GridCode == "");
+        if (UI::ButtonColored("Load", 135./360., 1., .4)) {
+            IsLoading = true;
+            startnew(CoroutineFunc(DoOpenGridByCode));
+        }
+        UI::EndDisabled();
+        UI::EndDisabled();
+
+        if (UI::BeginChild("public-grids")) {
+            UI::BeginTabBar("grids-table");
+            if (UI::BeginTabItem("Public grids", TabFlags)) {
+                DrawGrids("public grids", GridMode::Grids);
+                UI::EndTabItem();
+            }
+            if (UI::BeginTabItem("My grids", TabFlags)) {
+                DrawGrids("my grids", GridMode::MyGrids);
+                UI::EndTabItem();
+            }
+            UI::EndTabBar();
+        }
+        UI::EndChild();
+    }
+
+    void DrawGrids(const string &in label, GridMode::Grid@[]@ &in grids) {
+        if (UI::BeginTable(label, 7, tableFlags)) {
+            UI::TableSetupColumn("", UI::TableColumnFlags::WidthFixed, 60);
+            UI::TableSetupColumn("Code", UI::TableColumnFlags::WidthFixed, 85);
+            UI::TableSetupColumn("Name", UI::TableColumnFlags::WidthStretch);
+            UI::TableSetupColumn("Author", UI::TableColumnFlags::WidthFixed, 300);
+            UI::TableSetupColumn("Created Ago", UI::TableColumnFlags::WidthFixed, 90);
+            UI::TableSetupColumn("Size", UI::TableColumnFlags::WidthFixed, 40);
+            UI::TableSetupColumn("# Players", UI::TableColumnFlags::WidthFixed, 80);
+            UI::TableSetupScrollFreeze(0, 1);
+            UI::TableHeadersRow();
+
+            UI::ListClipper clip(grids.Length);
+            while (clip.Step()) {
+                for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
+                    UI::TableNextRow();
+                    auto grid = grids[i];
+                    UI::TableNextColumn();
+                    const bool disabled = IsLoading;
+                    UI::BeginDisabled(disabled);
+                    if (grid.Id == GridMode::S_currentGridId) {
+                        UI::PushStyleColor(UI::Col::Button, vec4(.8, .2, .2, .6));
+                        UI::PushStyleColor(UI::Col::ButtonActive, vec4(.8, .2, .2, .4));
+                        UI::PushStyleColor(UI::Col::ButtonHovered, vec4(.8, .2, .2, .8));
+                        if (UI::Button("Leave ##" + i)) {
+                            grid.Leave();
+                        }
+                        UI::PopStyleColor();
+                        UI::PopStyleColor();
+                        UI::PopStyleColor();
+                    } else {
+                        if (UI::Button("Join ##" + i)) {
+                            IsLoading = true;
+                            startnew(CoroutineFuncUserdataString(DoOpenGrid), grid.Id);
+                        }
+                    }
+                    UI::EndDisabled();
+                    UI::TableNextColumn();
+                    if (UI::Button(grid.Id + "##" + i)) {
+                       IO::SetClipboard(grid.Id);
+                    }
+                    AddSimpleTooltip("Copy grid code");
+                    UI::TableNextColumn();
+                    UI::Text(grid.Name);
+                    UI::TableNextColumn();
+                    UI::Text(grid.AuthorDisplayName);
+                    UI::TableNextColumn();
+                    UI::Text(Time::Format((Time::Stamp - grid.CreatedTimestamp) * 1000, false, true, true));
+                    UI::TableNextColumn();
+                    UI::Text(grid.Size + "x" + grid.Size);
+                    UI::TableNextColumn();
+                    UI::Text(Icons::User + (GridMode::g_playerCount.Exists(grid.Id) ? int(GridMode::g_playerCount[grid.Id]) : 0));
+                }
+            }
+
+            UI::EndTable();
+        }
+    }
+}
+
+
 class AboutTab : Tab {
     AboutTab(TabGroup@ parent) {
         super(parent, "About", "");
@@ -510,6 +732,7 @@ class AboutTab : Tab {
         UI::Separator();
         UI::AlignTextToFramePadding();
         UI::Text("Time since refresh: " + Time::Format(Time::Now - g_UnbeatenATs.LoadingDoneTime, false));
+        UI::SameLine();
         DrawRefreshButton();
         UI::Separator();
         if (UI::Button("Export CSVs")) {
@@ -551,6 +774,13 @@ class TogetherTab : Tab {
     void DrawInner() override {
         UI::AlignTextToFramePadding();
         UI::Text("Together Mode (Club Room)");
+#if !DEPENDENCY_BETTERROOMMANAGER
+        UI::PushFontSize(30.0);
+        UI::AlignTextToFramePadding();
+        UI::Text("\\$fa6  --  Install \"Better Room Manager\" plugin to use Together mode.  --");
+        UI::PopFontSize();
+#endif
+
         UI::SeparatorText("Instructions");
         UI::AlignTextToFramePadding();
         UI::TextWrapped("Whenever you join a room, orange button (like one below) will appear next to play map both in 'List Maps' and 'Play Random' tabs. \\$f80You must be an admin in that club.");
@@ -598,13 +828,7 @@ class TogetherTab : Tab {
             RoomErrorCorrection::Render();
         }
         UI::EndDisabled();
-#else
-        UI::PushFontSize(22.0);
-        UI::AlignTextToFramePadding();
-        UI::Text("\\$fa6  --  Install Better Room Manager to use Together mode.  --");
-        UI::PopFontSize();
 #endif
-
 
         UI::SeparatorText("Debug Info");
 
@@ -781,7 +1005,7 @@ namespace MapNotesDialog {
             }
         }
 
-        bool Closeable() {
+        bool Closeable() override  {
             return true;
         }
     }

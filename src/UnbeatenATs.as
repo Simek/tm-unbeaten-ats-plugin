@@ -1,5 +1,33 @@
 bool updatingATs = false;
 
+string g_currentMapUid = "";
+
+void UpdateCurrentMapUid() {
+    while (true) {
+        sleep(1000);
+        try {
+            auto app = GetApp();
+            if (app is null) continue;
+            if (app.Editor is null) {
+                auto map = app.RootMap;
+                if (map !is null) {
+                    g_currentMapUid = map.MapInfo.MapUid;
+                    continue;
+                }
+            }
+            g_currentMapUid = "";
+        } catch {
+            warn("UpdateCurrentMapUid err: " + getExceptionInfo());
+        }
+    }
+}
+
+namespace Json {
+    bool IsNull(Json::Value@ &in j) {
+        return j is null || j.GetType() == Json::Type::Null;
+    }
+}
+
 // main coro to get and set info
 void GetUnbeatenATsInfo() {
     if (updatingATs) return;
@@ -26,8 +54,8 @@ class MapRecord {
 
         if (g_UnbeatenATs !is null) {
             // Already beaten
-            if (!g_UnbeatenATs.uidMap.Exists(MapUid)) return;
-            auto map = cast<UnbeatenATMap@>(g_UnbeatenATs.uidMap[MapUid]);
+            if (!g_MapDB.Exists(MapUid)) return;
+            auto map = cast<UnbeatenATMap@>(g_MapDB[MapUid]);
             if (map is null || map.AuthorTime == -1 || Score > map.AuthorTime) return;
         } else {
             auto app = GetApp();
@@ -58,12 +86,29 @@ void _GetUnbeatenATsInfo() {
     while (!g_UnbeatenATs.LoadingDone) yield();
 }
 
+dictionary g_MapDB = {};
+
+UnbeatenATMap@ GetOrCreateMap(RawRow@ &in rawRow, const bool isBeaten = false) {
+    const auto mapUid = rawRow.GetData("TrackUID");
+    UnbeatenATMap@ map = null;
+    if (g_MapDB.Exists(mapUid)) {
+        @map = cast<UnbeatenATMap@>(g_MapDB[mapUid]);
+    }
+    if (map !is null) {
+        if (isBeaten) map.IsBeaten = true;
+        map.PopulateDynamicData(rawRow);
+    } else {
+        @map = UnbeatenATMap(rawRow, isBeaten);
+        g_MapDB[map.TrackUID] = @map;
+    }
+    return map;
+}
 
 class UnbeatenATsData {
     Json::Value@ mainData;
     Json::Value@ recentData;
-    string[] keys;
-    string[] keysRB;
+    dictionary keys;
+    dictionary keysRB;
     private bool doneLoading = false;
     private bool doneLoadingRecent = false;
     int LoadingDoneTime = -1;
@@ -79,8 +124,6 @@ class UnbeatenATsData {
     UnbeatenATMap@[] recentlyBeaten200k;
     UnbeatenATMap@[] recentlyBeaten300k;
 
-    dictionary uidMap;
-
     UnbeatenATsData() {
         StartRefreshData();
     }
@@ -91,7 +134,7 @@ class UnbeatenATsData {
         maps = {};
         legitMapsCount = 0;
         keys = {};
-        uidMap = {};
+        keysRB = {};
         hiddenMaps = {};
         filteredMaps = {};
         filteredHiddenMaps = {};
@@ -106,7 +149,11 @@ class UnbeatenATsData {
     protected void RunInit() {
         RunGetQuery();
         yield();
+        auto now = Time::Now;
+        trace("Before LoadMapsFromJson: " + Time::Now);
         LoadMapsFromJson();
+        trace("After LoadMapsFromJson: " + Time::Now);
+        trace("it took " + (float(Time::Now - now) / 1000) + "s");
         yield();
         UpdateFiltered();
         doneLoading = true;
@@ -136,16 +183,15 @@ class UnbeatenATsData {
         auto tracks = mainData['tracks'];
         auto keysJ = mainData['keys'];
         for (uint i = 0; i < keysJ.Length; i++) {
-            keys.InsertLast(keysJ[i]);
+            keys[keysJ[i]] = i;
             if ((i+1) % 100 == 0) yield();
         }
         for (uint i = 0; i < tracks.Length; i++) {
-            auto track = tracks[i];
-            auto map = UnbeatenATMap(track, keys);
-            uidMap[map.TrackUID] = @map;
-            if (map.IsHidden) hiddenMaps.InsertLast(map);
+            auto map = GetOrCreateMap(RawRow(tracks[i], keys));
+
+            if (map.IsHidden) hiddenMaps.InsertLast(@map);
             else {
-                maps.InsertLast(map);
+                maps.InsertLast(@map);
                 if (map.Hints.Length == 0) legitMapsCount++;
             }
             if ((i+1) % 100 == 0) yield();
@@ -155,14 +201,14 @@ class UnbeatenATsData {
     protected void LoadRecentFromJson() {
         auto keysJ = recentData['keys'];
         for (uint i = 0; i < keysJ.Length; i++) {
-            keysRB.InsertLast(keysJ[i]);
+            keysRB[keysJ[i]] = i;
             if ((i+1) % 100 == 0) yield();
         }
 
         auto tracks = recentData['all']['tracks'];
         for (uint i = 0; i < tracks.Length; i++) {
-            auto track = tracks[i];
-            recentlyBeaten.InsertLast(UnbeatenATMap(track, keysRB, true));
+            auto map = GetOrCreateMap(RawRow(tracks[i], keysRB), isBeaten: true);
+            recentlyBeaten.InsertLast(@map);
             if ((i+1) % 100 == 0) yield();
         }
 
@@ -174,9 +220,10 @@ class UnbeatenATsData {
             IngestRecentMaps(recentData['below300k']['tracks'], recentlyBeaten300k, keysRB);
     }
 
-    void IngestRecentMaps(Json::Value@ mapList, UnbeatenATMap@[]@ target, string[]@ keysRB) {
+    void IngestRecentMaps(Json::Value@ mapList, UnbeatenATMap@[]@ target, dictionary@ keysRB) {
         for (uint i = 0; i < mapList.Length; i++) {
-            target.InsertLast(UnbeatenATMap(mapList[i], keysRB, true));
+            auto map = GetOrCreateMap(RawRow(mapList[i], keysRB), isBeaten: true);
+            target.InsertLast(map);
             if ((i+1) % 100 == 0) yield();
         }
     }
@@ -186,18 +233,23 @@ class UnbeatenATsData {
     }
 
     bool hiddenFilters = false;
+    bool hiddenFiltersChanged = false;
 
     UnbeatenATFilters@ filters = UnbeatenATFilters();
     UnbeatenATSorting@ sorting = UnbeatenATSorting();
-    void DrawFilters() {
-        if (hiddenFilters) {
+    void DrawFilters(bool overrideDefault = false) {
+        const auto hidden = hiddenFiltersChanged ? hiddenFilters : overrideDefault;
+        if (hidden) {
             if (UI::Button("Show Filters")) {
                 hiddenFilters = false;
+                hiddenFiltersChanged = true;
             }
             return;
-        }
-        if (UI::Button("Hide Filters")) {
-            hiddenFilters = true;
+        } else {
+            if (UI::Button("Hide Filters")) {
+                hiddenFilters = true;
+                hiddenFiltersChanged = true;
+            }
         }
         UI::SameLine();
         if (UI::ButtonColored("Reset filters", 0.0)) {
@@ -254,6 +306,23 @@ class UnbeatenATsData {
     void UpdateSortOrder() {
         // too slow!
         // sorting.sort(filteredMaps);
+    }
+
+    void GenerateGrid(uint sz, const string &in name = "") {
+        string[]@ maps = {};
+        dictionary rolled = {};
+        while (maps.Length < Math::Min(sz * sz, filteredMaps.Length)) {
+            auto ix = Math::Rand(0, filteredMaps.Length);
+            auto map = filteredMaps[ix];
+            if (rolled.Exists(map.TrackUID)) continue;
+            maps.InsertLast(map.TrackUID);
+            rolled[map.TrackUID] = true;
+        }
+        auto grid = GridMode::Grid(maps, sz);
+        if (name != "") {
+           grid.Name = name;
+        }
+        grid.Open();
     }
 }
 
@@ -327,7 +396,7 @@ namespace UI {
 
     string g_multiSelectSearch = "";
 
-    void DrawMultiselect(const string &in comboId, int[]@ selected, MultiSelectOption@[]@ allOptions, string[] labelLookup, const string &in noSelectedLabel, int maxAllowed = 0, MarkChangedCB@ cb = null, bool enableSearch = true) {
+    void DrawMultiselect(const string &in comboId, int[]@ selected, MultiSelectOption@[]@ allOptions, string[] labelLookup, const string &in noSelectedLabel, uint maxAllowed = 0, MarkChangedCB@ cb = null, bool enableSearch = true) {
         string label;
         if (selected.Length == 0) {
             label = noSelectedLabel;
@@ -380,7 +449,7 @@ namespace UI {
             AddSimpleTooltip("Any map can have " + maxAllowed + " tags at maximum. You should probably remove some tags or switch to OR mode.");
         }
         UI::SameLine();
-        if (UI::ResetButton("x##" + comboId, selected.Length, 0)) {
+        if (UI::ResetButton("×##" + comboId, selected.Length, 0)) {
             selected.RemoveRange(0, selected.Length);
             if (cb !is null) cb();
         }
@@ -392,17 +461,38 @@ namespace UI {
         return ret;
     }
 
+    void PushResetButtonColors(bool disabled) {
+        if (disabled) {
+            UI::PushStyleColor(UI::Col::Button, vec4(.2,.2,.2,.6));
+            UI::PushStyleColor(UI::Col::ButtonActive, vec4(.2,.2,.2,.4));
+            UI::PushStyleColor(UI::Col::ButtonHovered, vec4(.2,.2,.2,.9));
+        } else {
+            UI::PushStyleColor(UI::Col::Button, vec4(.9,.1,.1,.6));
+            UI::PushStyleColor(UI::Col::ButtonActive, vec4(.9,.1,.1,.4));
+            UI::PushStyleColor(UI::Col::ButtonHovered, vec4(.9,.1,.1,.9));
+        }
+    }
+    void PopResetButtonColors() {
+        UI::PopStyleColor();
+        UI::PopStyleColor();
+        UI::PopStyleColor();
+    }
+
     bool ResetButton(const string &in label, int currentValue, const int defaultValue) {
+        PushResetButtonColors(currentValue == defaultValue);
         UI::BeginDisabled(currentValue == defaultValue);
         auto clicked = UI::Button(label);
         UI::EndDisabled();
+        PopResetButtonColors();
         return clicked;
     }
 
     bool ResetButton(const string &in label, string &in currentValue, const string &in defaultValue) {
+        PushResetButtonColors(currentValue == defaultValue);
         UI::BeginDisabled(currentValue == defaultValue);
         auto clicked = UI::Button(label);
         UI::EndDisabled();
+        PopResetButtonColors();
         return clicked;
     }
 }
@@ -451,7 +541,7 @@ namespace FilterSettings {
     string MapNameFilter;
 
     [Setting hidden]
-    string BeatenByFilter;
+    string ExcludeMapNameFilter;
 
     [Setting hidden]
     string TagsFilterRaw;
@@ -475,6 +565,8 @@ namespace FilterSettings {
 class UnbeatenATFilters {
     UploadedDateFilter@ UploadedFrom;
     UploadedDateFilter@ UploadedBefore;
+
+    // string BeatenByFilter = "";
 
     int[] HintsFilter;
 
@@ -562,7 +654,8 @@ class UnbeatenATFilters {
         FilterSettings::IdFilter = "";
         FilterSettings::AuthorFilter = "";
         FilterSettings::MapNameFilter = "";
-        FilterSettings::BeatenByFilter = "";
+        FilterSettings::ExcludeMapNameFilter = "";
+        // BeatenByFilter = "";
         TagsFilter = {};
         FilterSettings::TagsFilterRaw = ArrayToJson(TagsFilter);
         FilterSettings::TagsFilterStrict = false;
@@ -610,7 +703,7 @@ class UnbeatenATFilters {
         }
         if (!MatchString(authorSParts, map.AuthorDisplayName)) return false;
         if (!MatchString(mapNameSParts, map.Track_Name)) return false;
-        if (!MatchString(beatenBySParts, map.ATBeatenUserDisplayName)) return false;
+        if (MatchStringAny(mapNameExcludeSParts, map.Track_Name)) return false;
         if (TagsFilter.Length > 0) {
             if (FilterSettings::TagsFilterStrict) {
                 for (uint i = 0; i < TagsFilter.Length; i++) {
@@ -701,17 +794,17 @@ class UnbeatenATFilters {
         }
     }
 
-    void Draw(bool includeBeatenFilters = false) {
-        const int LabelSize = 130 * UI::GetScale();
-        const int InputsSize = 344;
-        const int SecondColumnX = Math::Max(530 * UI::GetScale(), LabelSize + InputsSize);
-        const int DateLabelSize = 52 * UI::GetScale(); 
-        const int DateInputSize = nvg::TextBounds("2026-01-01x").x;
-        const int SecondColumnInputSize = Math::Max(InputsSize, LabelSize * 2 + DateLabelSize * 2);
-        const int FramePadding = UI::GetStyleVarVec2(UI::StyleVar::FramePadding).x * UI::GetScale();
+    void Draw() {
+        const uint LabelSize = uint(130 * UI::GetScale());
+        const uint InputsSize = uint(344);
+        const uint SecondColumnX = Math::Max(uint(530 * UI::GetScale()), LabelSize + InputsSize);
+        const uint DateLabelSize = uint(52 * UI::GetScale()); 
+        const uint DateInputSize = uint(nvg::TextBounds("2026-01-01x").x);
+        const uint SecondColumnInputSize = Math::Max(InputsSize, LabelSize * 2 + DateLabelSize * 2);
+        const uint FramePadding = uint(UI::GetStyleVarVec2(UI::StyleVar::FramePadding).x * UI::GetScale());
 
+        UI::AlignTextToFramePadding();
         {
-            UI::AlignTextToFramePadding();
             UI::FieldName("ID starts with:", 20);
             UI::SetNextItemWidth(80);
             FilterSettings::IdFilter = TrackedInputText("##IdFilter", FilterSettings::IdFilter);
@@ -734,18 +827,69 @@ class UnbeatenATFilters {
             DrawIdRangeFilter(IdRange::R300_400K, "IDs 300k-400k:");
         }
 
+        UI::AlignTextToFramePadding();
         {
-            UI::AlignTextToFramePadding();
-            UI::FieldName("Author Name:", LabelSize);
-            UI::SetNextItemWidth(InputsSize - 32);
-            FilterSettings::AuthorFilter = TrackedInputText("##Author", FilterSettings::AuthorFilter);
-            UI::SameLine();
-            if (UI::ResetButton("x##AuthorName", FilterSettings::AuthorFilter, "")) {
-                FilterSettings::AuthorFilter = "";
-                MarkChanged();
+            {
+                UI::FieldName("Map Name:", LabelSize);
+                const auto posPreInput = UI::GetCursorPos();
+                UI::SetNextItemWidth(InputsSize - 32);
+                FilterSettings::MapNameFilter = TrackedInputText("##MapName", FilterSettings::MapNameFilter);
+                UI::SameLine();
+                if (FilterSettings::MapNameFilter == "") {
+                    const auto posAfterInput = UI::GetCursorPos();
+                    UI::SetCursorPos(posPreInput + vec2(FramePadding, 0));
+                    UI::Text("\\$666map name filter ...");
+                    UI::SetCursorPos(posAfterInput);
+                }
+                if (UI::ResetButton("×##MapName", FilterSettings::MapNameFilter, "")) {
+                    FilterSettings::MapNameFilter = "";
+                    MarkChanged();
+                }
             }
+
             UI::SameLine();
             UI::SetCursorPos(vec2(SecondColumnX, UI::GetCursorPos().y));
+
+            {
+                UI::FieldName("Exclude Name:", LabelSize);
+                const auto posPreInput = UI::GetCursorPos();
+                UI::SetNextItemWidth(SecondColumnInputSize / UI::GetScale() - 35 / UI::GetScale());
+                FilterSettings::ExcludeMapNameFilter = TrackedInputText("##ExcludeMapName", FilterSettings::ExcludeMapNameFilter);
+                UI::SameLine();
+                if (FilterSettings::ExcludeMapNameFilter == "") {
+                    const auto posAfterInput = UI::GetCursorPos();
+                    UI::SetCursorPos(posPreInput + vec2(FramePadding, 0));
+                    UI::Text("\\$666exclude map name filter ...");
+                    UI::SetCursorPos(posAfterInput);
+                }
+                if (UI::ResetButton("×##ExcludeMapName", FilterSettings::ExcludeMapNameFilter, "")) {
+                    FilterSettings::ExcludeMapNameFilter = "";
+                    MarkChanged();
+                }
+            }
+        }
+
+        UI::AlignTextToFramePadding();
+        {
+            {
+                UI::FieldName("Author Name:", LabelSize);
+                const auto posPreInput = UI::GetCursorPos();
+                UI::SetNextItemWidth(InputsSize - 32);
+                FilterSettings::AuthorFilter = TrackedInputText("##Author", FilterSettings::AuthorFilter);
+                UI::SameLine();
+                if (FilterSettings::AuthorFilter == "") {
+                    const auto posAfterInput = UI::GetCursorPos();
+                    UI::SetCursorPos(posPreInput + vec2(FramePadding, 0));
+                    UI::Text("\\$666author name filter ...");
+                    UI::SetCursorPos(posAfterInput);
+                }
+                if (UI::ResetButton("×##AuthorName", FilterSettings::AuthorFilter, "")) {
+                    FilterSettings::AuthorFilter = "";
+                    MarkChanged();
+                }
+                UI::SameLine();
+                UI::SetCursorPos(vec2(SecondColumnX, UI::GetCursorPos().y));
+            }
 
             {
                 UI::FieldName("AT (seconds):", LabelSize);
@@ -760,7 +904,7 @@ class UnbeatenATFilters {
                         AddSimpleTooltip("Leave at 0 to not filter by max length.");
                     UI::SameLine();
                     auto labelAndInputNoReset = UI::MeasureEnd("LengthMin labelAndInputNoReset: ");
-                    if (UI::ResetButton("x##LengthMin", FilterSettings::LengthFilterMinMs, 0)) {
+                    if (UI::ResetButton("×##LengthMin", FilterSettings::LengthFilterMinMs, 0)) {
                         FilterSettings::LengthFilterMinMs = 0;
                         MarkChanged();
                     }
@@ -775,50 +919,9 @@ class UnbeatenATFilters {
                 if (lengthFilterMaxMsChanged) FilterSettings::LengthFilterMaxMs = lengthFilterMaxMs * 1000;
                 AddSimpleTooltip("Leave at 0 to not filter by max length.");
                 UI::SameLine();
-                if (UI::ResetButton("x##LengthMax", FilterSettings::LengthFilterMaxMs, 0)) {
+                if (UI::ResetButton("×##LengthMax", FilterSettings::LengthFilterMaxMs, 0)) {
                     FilterSettings::LengthFilterMaxMs = 0;
                     MarkChanged();
-                }
-            }
-        }
-
-        {
-            UI::AlignTextToFramePadding();
-
-            UI::FieldName("Map Name:", LabelSize);
-            UI::SetNextItemWidth(InputsSize - 32);
-            FilterSettings::MapNameFilter = TrackedInputText("##MapName", FilterSettings::MapNameFilter);
-            UI::SameLine();
-            if (UI::ResetButton("x##MapName", FilterSettings::MapNameFilter, "")) {
-                FilterSettings::MapNameFilter = "";
-                MarkChanged();
-            }
-            UI::SameLine();
-            UI::SetCursorPos(vec2(SecondColumnX, UI::GetCursorPos().y));
-
-            {
-                UI::FieldName("Uploaded:", LabelSize);
-                bool fromChanged, beforeChanged;
-                UI::MeasureStart();
-                    UI::MeasureStart();
-                        UI::FieldName("From:", DateLabelSize);
-                        DrawUploadedDateFilter("UploadedFrom", UploadedFrom, DateInputSize, MarkChangedCB(this.UploadedFromChanged));
-                    UI::SameLine();
-                    auto labelAndInputNoReset = UI::MeasureEnd("UploadedFrom labelAndInputNoReset: ");
-                    if (UI::ResetButton("x##UploadedFrom", UploadedFrom.valueStr, "")) {
-                        UploadedFrom.valueStr = "";
-                        UploadedFrom.Validate(MarkChangedCB(this.UploadedFromChanged));
-                    }
-                UI::SameLine();
-                auto sz = UI::MeasureEnd("UploadedFrom input:");
-                UI::SetCursorPos(UI::GetCursorPos() + vec2(Math::Max(0, SecondColumnInputSize - sz.x - labelAndInputNoReset.x - 30), 0));
-
-                UI::FieldName("To:", DateLabelSize);
-                DrawUploadedDateFilter("UploadedBefore", UploadedBefore, DateInputSize, MarkChangedCB(this.UploadedBeforeChanged));
-                UI::SameLine();
-                if (UI::ResetButton("x##UploadedBefore", UploadedBefore.valueStr, "")) {
-                    UploadedBefore.valueStr = "";
-                    UploadedBefore.Validate(MarkChangedCB(this.UploadedBeforeChanged));
                 }
             }
         }
@@ -831,8 +934,8 @@ class UnbeatenATFilters {
             }
         }
 
+        UI::AlignTextToFramePadding();
         {
-            UI::AlignTextToFramePadding();
             UI::BeginField(LabelSize);
                 UI::Text("Tags: ");
                 UI::SameLine();
@@ -840,7 +943,43 @@ class UnbeatenATFilters {
                 AddSimpleTooltip("If checked, map has to include all of the selected tags.\nOtherwise, map must have at least one of the selected tags.", 800);
             UI::EndField();
             UI::SetNextItemWidth(InputsSize - 32);
-            UI::DrawMultiselect("##Tags", TagsFilter, tagsMultiselectOptions, tagLookup, "\\$888no tags selected", FilterSettings::TagsFilterStrict ? 3 : 0, MarkChangedCB(this.TagsFilterChanged));
+            UI::DrawMultiselect("##Tags", TagsFilter, tagsMultiselectOptions, tagLookup, "\\$666no tags selected", FilterSettings::TagsFilterStrict ? 3 : 0, MarkChangedCB(this.TagsFilterChanged));
+
+            UI::SameLine();
+            UI::SetCursorPos(vec2(SecondColumnX, UI::GetCursorPos().y));
+
+            {
+                UI::FieldName("Uploaded:", LabelSize);
+                bool fromChanged, beforeChanged;
+                UI::MeasureStart();
+                    UI::MeasureStart();
+                        UI::FieldName("From:", DateLabelSize);
+                        DrawUploadedDateFilter("UploadedFrom", UploadedFrom, DateInputSize, MarkChangedCB(this.UploadedFromChanged));
+                    UI::SameLine();
+                    auto labelAndInputNoReset = UI::MeasureEnd("UploadedFrom labelAndInputNoReset: ");
+                    if (UI::ResetButton("×##UploadedFrom", UploadedFrom.valueStr, "")) {
+                        UploadedFrom.valueStr = "";
+                        UploadedFrom.Validate(MarkChangedCB(this.UploadedFromChanged));
+                    }
+                UI::SameLine();
+                auto sz = UI::MeasureEnd("UploadedFrom input:");
+                UI::SetCursorPos(UI::GetCursorPos() + vec2(Math::Max(0, SecondColumnInputSize - sz.x - labelAndInputNoReset.x - 30), 0));
+
+                UI::FieldName("To:", DateLabelSize);
+                DrawUploadedDateFilter("UploadedBefore", UploadedBefore, DateInputSize, MarkChangedCB(this.UploadedBeforeChanged));
+                UI::SameLine();
+                if (UI::ResetButton("×##UploadedBefore", UploadedBefore.valueStr, "")) {
+                    UploadedBefore.valueStr = "";
+                    UploadedBefore.Validate(MarkChangedCB(this.UploadedBeforeChanged));
+                }
+            }
+        }
+
+        UI::AlignTextToFramePadding();
+        {
+            UI::FieldName("Exclude Tags: ", LabelSize);
+            UI::SetNextItemWidth(InputsSize - 32);
+            UI::DrawMultiselect("##ExcludeTags", ExcludeTagsFilter, tagsMultiselectOptions, tagLookup, "\\$666no tags selected", 0, MarkChangedCB(this.ExcludeTagsFilterChanged));
 
             UI::SameLine();
             UI::SetCursorPos(vec2(SecondColumnX, UI::GetCursorPos().y));
@@ -859,18 +998,12 @@ class UnbeatenATFilters {
                 // I genuenly have no clue how to control size of BeginCombo and why offset doesnt scale linearly with UI::GetScale();
                 // This makes it look correct at 1 scale, and only slightly off at higher values.
                 UI::SetNextItemWidth(SecondColumnInputSize / UI::GetScale() - 35 / UI::GetScale());
-                UI::DrawMultiselect("##Hints", HintsFilter, allHints, lookup, FilterSettings::ShowOnlyWithHints ? "-" : "\\$888filtered out", 0, MarkChangedCB(this.HintsFilterChanged));
+                UI::DrawMultiselect("##Hints", HintsFilter, allHints, lookup, FilterSettings::ShowOnlyWithHints ? "-" : "\\$666filtered out", 0, MarkChangedCB(this.HintsFilterChanged));
             }
         }
 
+        UI::AlignTextToFramePadding();
         {
-            UI::FieldName("Exclude Tags: ", LabelSize);
-            UI::SetNextItemWidth(InputsSize - 32);
-            UI::DrawMultiselect("##ExcludeTags", ExcludeTagsFilter, tagsMultiselectOptions, tagLookup, "\\$888no tags selected", 0, MarkChangedCB(this.ExcludeTagsFilterChanged));
-
-            UI::SameLine();
-            UI::SetCursorPos(vec2(SecondColumnX, UI::GetCursorPos().y));
-
             UI::FieldName("Exclude \\$ff0yellow\\$fff ATs:", 0);
             AddSimpleTooltip("Only show maps that passed \"Author Time Check\" plugin check.\nAlso shows maps where validation replay was submitted", 600);
             FilterSettings::ShouldPassAtCheck = UI::TrackedCheckbox("##shouldPassAtCheck", FilterSettings::ShouldPassAtCheck, MarkChangedCB(MarkChanged));
@@ -888,25 +1021,33 @@ class UnbeatenATFilters {
             AddSimpleTooltip("Only show some hidden maps that are still possible", 600);
         }
 
-        if (includeBeatenFilters) {
-            FilterSettings::BeatenByFilter = TrackedInputText("Beaten By", FilterSettings::BeatenByFilter);
-        }
-
         // UI::SameLine();
         // ReverseOrder = UI::Checkbox("Reverse Order", ReverseOrder);
     }
+
+    // void DrawBeatenFilters() {
+    //     UI::AlignTextToFramePadding();
+    //     UI::FieldName("Beaten by: ", 80 * UI::GetScale());
+    //     BeatenByFilter = TrackedInputText("##BeatenBy", BeatenByFilter).Trim();
+    // }
+
 
     // for the ReverseOrder option, but not sure I want to do it this way
     // int TransformIx(int ix) {}
 
     string[]@ authorSParts = {};
     string[]@ mapNameSParts = {};
-    string[]@ beatenBySParts = {};
+    string[]@ mapNameExcludeSParts = {};
+    // string[]@ beatenBySParts = {};
 
     void OnBeforeUpdate() {
         @authorSParts = FilterSettings::AuthorFilter.ToLower().Replace(" ", "*").Split("*");
         @mapNameSParts = FilterSettings::MapNameFilter.ToLower().Replace(" ", "*").Split("*");
-        @beatenBySParts = FilterSettings::BeatenByFilter.ToLower().Replace(" ", "*").Split("*");
+        @mapNameExcludeSParts = FilterSettings::ExcludeMapNameFilter.ToLower().Replace(" ", "*").Split("*");
+        if (mapNameExcludeSParts.Length == 1 && mapNameExcludeSParts[0] == "") {
+            mapNameExcludeSParts.RemoveAt(0);
+        }
+        // @beatenBySParts = BeatenByFilter.ToLower().Replace(" ", "*").Split("*");
     }
 
     bool MatchString(string[]@ searchParts, const string &in text) {
@@ -925,6 +1066,19 @@ class UnbeatenATFilters {
             }
         }
         return true;
+    }
+
+    bool MatchStringAny(string[]@ searchParts, const string &in text) {
+        if (searchParts.Length > 0) {
+            string rem = text.ToLower();
+            int _ix = 0;
+            for (uint i = 0; i < searchParts.Length; i++) {
+                if (searchParts[i].Length == 0) continue;
+                _ix = rem.IndexOf(searchParts[i]);
+                if (_ix >= 0) return true;
+            }
+        }
+        return false;
     }
 }
 
@@ -1020,9 +1174,70 @@ enum MapHint {
     BrokenPhysics,
 }
 
-class UnbeatenATMap {
+class RawRow {
     Json::Value@ row;
-    string[]@ keys;
+    dictionary@ keys;
+
+    RawRow(Json::Value@ row, dictionary@ keys) {
+        @this.row = row;
+        @this.keys = keys;
+    }
+
+    int GetData(const string &in name, int _) {
+        return GetData(name);
+    }
+    int GetData(const string &in name, int64 _) {
+        return GetData(name);
+    }
+    float GetData(const string &in name, float _) {
+        return GetData(name);
+    }
+    bool GetData(const string &in name, bool _) {
+        return GetData(name);
+    }
+    string GetData(const string &in name, const string &in _) {
+        auto j = GetData(name);
+        if (j is null || j.GetType() == Json::Type::Null) return "";
+        return j;
+    }
+    Json::Value@ GetData(const string &in name) {
+        return row[int(keys[name])];
+    }
+
+    ReportedData@[] GetReportedData() {
+        const auto rows = GetData('Reported');
+        ReportedData@[] ret = {};
+        for (uint i = 0; i < rows.Length; i++) {
+            ret.InsertLast(ReportedData(string(rows[i][0]), string(rows[i][1])));
+        }
+        return ret;
+    }
+
+    ValidationData@ GetValidationData() {
+        const auto row = GetData('Validation');
+        return ValidationData(row[0], row[1]);
+    }
+
+    MapHint[] GetHints() {
+        const auto rows = GetData('Hints');
+        MapHint[] ret = {};
+        for (uint i = 0; i < rows.Length; i++) {
+            if (rows[i] == "CheatedAt") {
+                ret.InsertLast(MapHint::CheatedAt);
+            } else if (rows[i] == "BrokenPhysics") {
+                ret.InsertLast(MapHint::BrokenPhysics);
+            }
+        }
+        return ret;
+    }
+
+    bool HasKey(const string &in name) {
+        return keys.Exists(name);
+    }
+}
+
+class UnbeatenATMap {
+    RawRow@ raw;
     int TrackID = -1;
     int AuthorTime = -1;
     int WR = -1;
@@ -1047,54 +1262,60 @@ class UnbeatenATMap {
     int FileSize = -1;
 
     bool hasPlayed = false;
-    bool isBeaten = false;
+    bool IsBeaten = false;
 
-    UnbeatenATMap(Json::Value@ row, string[]@ keys, bool isBeaten = false) {
-        @this.row = row;
-        @this.keys = keys;
-        this.isBeaten = isBeaten;
-        PopulateData();
+    UnbeatenATMap(RawRow@ &in rawRow, bool isBeaten = false) {
+        @this.raw = rawRow;
+        this.IsBeaten = isBeaten;
+        PopulateData(this.raw);
     }
 
-    void PopulateData () {
+    void PopulateData(RawRow@ &in rawRow) {
         try {
-            TrackID = GetData('TrackID', TrackID);
-            AuthorTime = GetData('AuthorTime', AuthorTime);
+            TrackID = rawRow.GetData('TrackID', TrackID);
+            TrackUID = rawRow.GetData('TrackUID', TrackUID);
+            Track_Name = rawRow.GetData('Track_Name', Track_Name);
+            AuthorTime = rawRow.GetData('AuthorTime', AuthorTime);
             ATFormatted = Time::Format(AuthorTime);
-            WR = GetData('WR', WR);
-            NbPlayers = GetData('NbPlayers', NbPlayers);
-            LastChecked = GetData('LastChecked', LastChecked);
-            TrackUID = GetData('TrackUID', TrackUID);
-            Track_Name = GetData('Track_Name', Track_Name);
-            AuthorLogin = GetData('AuthorLogin', AuthorLogin);
-            TagsRaw = GetData('Tags', TagsRaw);
-            MapType = GetData('MapType', MapType);
+            LastChecked = rawRow.GetData('LastChecked', LastChecked);
+            AuthorLogin = rawRow.GetData('AuthorLogin', AuthorLogin);
+            TagsRaw = rawRow.GetData('Tags', TagsRaw);
+            MapType = rawRow.GetData('MapType', MapType);
             SetTags();
             if (S_API_Choice == UnbeatenATsAPI::XertroVs_API) {
                 QueueAuthorLoginCache(AuthorLogin);
             } else if (S_API_Choice == UnbeatenATsAPI::Teggots_API) {
-                if (HasKey('IsHidden')) IsHidden = GetData('IsHidden', IsHidden);
-                if (HasKey('Reason')) Reason = GetData('Reason', Reason);
-                if (HasKey('AtSetByPlugin')) AtSetByPlugin = GetData('AtSetByPlugin', AtSetByPlugin);
-                if (HasKey('Reported')) Reported = GetReportedData();
-                if (HasKey('UploadedTimestamp')) UploadedTimestamp = GetData('UploadedTimestamp', UploadedTimestamp);
-                if (HasKey('Validation')) @Validation = GetValidationData();
-                if (HasKey('FileSize')) FileSize = GetData('FileSize', FileSize);
-                if (HasKey('Hints')) Hints = GetHints();
+                if (rawRow.HasKey('AtSetByPlugin')) AtSetByPlugin = rawRow.GetData('AtSetByPlugin', AtSetByPlugin);
+                if (rawRow.HasKey('UploadedTimestamp')) UploadedTimestamp = rawRow.GetData('UploadedTimestamp', UploadedTimestamp);
+                if (rawRow.HasKey('FileSize')) FileSize = rawRow.GetData('FileSize', FileSize);
                 QueueWsidNameCache(AuthorLogin);
             } else {
                 throw("unknown api choice: " + tostring(S_API_Choice));
             }
-            if (isBeaten) {
-                ATBeatenTimestamp = GetData('ATBeatenTimestamp', ATBeatenTimestamp);
-                ATBeatenUser = GetData('ATBeatenUsers', ATBeatenUser);
-                QueueWsidNameCache(ATBeatenUser);
-            }
+            PopulateDynamicData(rawRow);
             hasPlayed = HasPlayedTrack(TrackID);
         } catch {
-            trace("Failed to parse: " + Json::Write(row) + "; exception: " + getExceptionInfo());
+            trace("Failed to parse: " + Json::Write(rawRow.row) + "; exception: " + getExceptionInfo());
             throw(getExceptionInfo());
             // warn("exception parsing tag ID: " + parts[i] + "; exception: " + getExceptionInfo());
+        }
+    }
+
+    void PopulateDynamicData(RawRow@ rawRow) {
+        if (rawRow.HasKey('WR')) WR = rawRow.GetData('WR', WR);
+        if (rawRow.HasKey('NbPlayers')) NbPlayers = rawRow.GetData('NbPlayers', NbPlayers);
+        if (rawRow.HasKey('Validation')) @Validation = rawRow.GetValidationData();
+        if (rawRow.HasKey('Hints')) Hints = rawRow.GetHints();
+        if (rawRow.HasKey('Reported')) Reported = rawRow.GetReportedData();
+        if (rawRow.HasKey('IsHidden')) IsHidden = rawRow.GetData('IsHidden', IsHidden);
+        if (rawRow.HasKey('Reason')) Reason = rawRow.GetData('Reason', Reason);
+        if (rawRow.HasKey('IsBeaten')) IsBeaten = rawRow.GetData('IsBeaten', IsBeaten);
+        if (IsBeaten) {
+            ATBeatenTimestamp = rawRow.GetData('ATBeatenTimestamp', ATBeatenTimestamp);
+            if (rawRow.HasKey('ATBeatenUsers')) {
+                ATBeatenUser = rawRow.GetData('ATBeatenUsers', ATBeatenUser);
+                QueueWsidNameCache(ATBeatenUser);
+            }
         }
     }
 
@@ -1108,11 +1329,11 @@ class UnbeatenATMap {
     }
 
     string CSVHeader() {
-        return string::Join(keys, ",") + "\n";
+        return string::Join(raw.keys.GetKeys(), ",") + "\n";
     }
 
     string CSVRow() {
-        auto rowStr = Json::Write(row);
+        auto rowStr = Json::Write(raw.row);
         return rowStr.SubStr(1, rowStr.Length - 2) + "\n";
     }
 
@@ -1156,65 +1377,6 @@ class UnbeatenATMap {
         }
     }
 
-    int TryGetData(const string &in name, int _) {
-        auto data = GetData(name);
-        if (data is null) return -1;
-        return data;
-    }
-
-    int GetData(const string &in name, int _) {
-        return GetData(name);
-    }
-    int GetData(const string &in name, int64 _) {
-        return GetData(name);
-    }
-    float GetData(const string &in name, float _) {
-        return GetData(name);
-    }
-    bool GetData(const string &in name, bool _) {
-        return GetData(name);
-    }
-
-    ReportedData@[] GetReportedData() {
-        const auto rows = GetData('Reported');
-        ReportedData@[] ret = {};
-        for (uint i = 0; i < rows.Length; i++) {
-            ret.InsertLast(ReportedData(string(rows[i][0]), string(rows[i][1])));
-        }
-        return ret;
-    }
-
-    ValidationData@ GetValidationData() {
-        const auto row = GetData('Validation');
-        return ValidationData(row[0], row[1]);
-    }
-
-    MapHint[] GetHints() {
-        const auto rows = GetData('Hints');
-        MapHint[] ret = {};
-        for (uint i = 0; i < rows.Length; i++) {
-            if (rows[i] == "CheatedAt") {
-                ret.InsertLast(MapHint::CheatedAt);
-            } else if (rows[i] == "BrokenPhysics") {
-                ret.InsertLast(MapHint::BrokenPhysics);
-            }
-        }
-        return ret;
-    }
-
-    string GetData(const string &in name, const string &in _) {
-        auto j = GetData(name);
-        // print("GetDataStr: " + Json::Write(j));
-        if (j is null || j.GetType() == Json::Type::Null) return "";
-        return j;
-    }
-    Json::Value@ GetData(const string &in name) {
-        return row[keys.Find(name)];
-    }
-    bool HasKey(const string &in name) {
-        return keys.Find(name) >= 0;
-    }
-
     protected void _OnPlayMap_MarkPlayed() {
         try {
             MarkTrackPlayed(TrackID);
@@ -1226,6 +1388,7 @@ class UnbeatenATMap {
 
     void OnClickPlayMapCoro() {
         _OnPlayMap_MarkPlayed();
+        GridMode::g_newRecords[TrackUID] = false;
         LoadMapNow(MapMonitor::MapUrl(TrackID));
     }
 
@@ -1239,6 +1402,10 @@ class UnbeatenATMap {
     }
 
     void DrawUnbeatenTableRow(int i) {
+        //if (!isBeaten) {
+        //    UI::PushStyleColor(UI::Col::TableRowBg, vec4(.161,.631,.502, .7));
+        //    UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.161,.631,.502, .3));
+        //}
         UI::PushStyleVar(UI::StyleVar::FramePadding, vec2(2, 0));
         UI::TableNextRow();
 
@@ -1253,6 +1420,10 @@ class UnbeatenATMap {
         DrawTableEndCols(showHiddenReason: false);
 
         UI::PopStyleVar();
+        //if (!isBeaten) {
+        //    UI::PopStyleColor();
+        //    UI::PopStyleColor();
+        //}
     }
 
     void RemoveMyCommunityNote() {
@@ -1284,17 +1455,17 @@ class UnbeatenATMap {
         DrawATTime();
     }
 
-    void DrawATTime() {
+    void DrawATTime(bool showButton = true) {
         if (Validation !is null && Validation.ValidationUploaded) {
-            if (Validation.ValidationUrl != "") {
+            if (showButton && Validation.ValidationUrl != "") {
                 UI::PushStyleColor(UI::Col::Button, vec4(1.0, 1.0, 1.0, 0.1));
-                if (UI::Button("\\$0f0" + Time::Format(AuthorTime) + "##" + TrackID)) {
+                if (UI::Button("\\$0f0" + Time::Format(AuthorTime) + Icons::Check + "##" + TrackID)) {
                     startnew(CoroutineFunc(this.LoadValidationGhost));
                 }
                 AddSimpleTooltip("Load AT ghost (you must open the map in solo)", 700);
                 UI::PopStyleColor();
             } else {
-                UI::Text("\\$0f0" + Time::Format(AuthorTime));
+                UI::Text("\\$0f0" + Time::Format(AuthorTime) + Icons::Check);
             }
             DrawValidationGhostWarning(Validation.ValidationUrl);
         } else if (AtSetByPlugin) {
@@ -1338,7 +1509,11 @@ class UnbeatenATMap {
 
         // missing time
         UI::TableNextColumn();
-        UI::Text(ATBeatenUserDisplayName);
+        if (ATBeatenUser == g_currentUserUid) {
+            UI::Text("\\$1f0" + ATBeatenUserDisplayName);
+        } else {
+            UI::Text(ATBeatenUserDisplayName);
+        }
 
         DrawTableEndCols(showHiddenReason: false);
         UI::PopStyleVar();
@@ -1408,7 +1583,9 @@ class UnbeatenATMap {
         UI::TableNextColumn();
         UI::AlignTextToFramePadding();
         if(UI::BeginMenu("More##" + TrackID)) {
-            // tmx + tm.io
+            if (UI::MenuItem("Open full view##" + TrackID)) {
+                OpenFullView();
+            }
             if (UI::MenuItem("Open on TM.io##" + TrackID)) {
                 OpenBrowserURL("https://trackmania.io/#/leaderboard/"+TrackUID+"?utm_source=unbeaten-ats-plugin");
             }
@@ -1442,6 +1619,12 @@ class UnbeatenATMap {
             UI::EndMenu();
         }
 
+    }
+
+    void OpenFullView() {
+        g_selectedMapUid = TrackUID;
+        g_setSelectedTab = "Map Info";
+        g_showWindow = true;
     }
 
     void DrawLinkButtons() {
@@ -1486,6 +1669,59 @@ class UnbeatenATMap {
             }
             ShowSimpleTooltip(msg, 700);
         }
+    }
+
+    void DrawMapInfoStart() {
+        UI::AlignTextToFramePadding();
+        if (Reported.Length > 0) {
+            if (UI::Button("\\$f60" + Icons::ExclamationTriangle)) {
+                MapNotesDialog::OpenNew(Reported);
+            };
+            AddReportedTooltip();
+            UI::SameLine();
+        }
+        UI::Text("Name: " + Track_Name);
+        UI::Text("Mapper: " + AuthorDisplayName);
+        UI::Text("TMX: " + TrackID);
+        if (UploadedTimestamp != 0) {
+            auto diff = Math::Ceil((Time::Stamp - UploadedTimestamp) / 60 / 60 / 24) ;
+            UI::Text("Uploaded on: " + Time::FormatString("%Y-%m-%d", UploadedTimestamp) + " (~ " + diff + " days ago)");
+        }
+        UI::Text("Tags: " + TagNames);
+        UI::AlignTextToFramePadding();
+        UI::Text("AT: ");
+        UI::SameLine();
+        DrawATTime();
+        if (WR > 0)
+            UI::Text("WR: " + Time::Format(WR) + " (+"+Time::Format(WR - AuthorTime)+")");
+        else
+            UI::Text("WR: --");
+        if (NbPlayers == -1) {
+            UI::Text("# Players: unknown (?)");
+            AddSimpleTooltip("Server refreshes player count only every so often and for some maps it's not even available", 600);
+        } else {
+            UI::Text("# Players: " + NbPlayers);
+        }
+        if (UI::Button("Play Now")) {
+            startnew(CoroutineFunc(OnClickPlayMapCoro));
+        }
+        UI::SameLine();
+        if (UI::ButtonColored("Open in editor", 0.6)) {
+            startnew(CoroutineFunc(OnClickEditMapCoro));
+        }
+   }
+
+   void DrawMapInfoEnd() {
+        UI::Separator();
+        Together::DrawPlayTogetherButton(this);
+        if (IsTooBigForRoom()) {
+            UI::SameLine();
+            UI::Text("Map file is too big to load into a room (you can still try to load it into a room, but it will probably fail)");
+        }
+
+        UI::Separator();
+        UI::Text("Links:");
+        DrawLinkButtons();
     }
 }
 

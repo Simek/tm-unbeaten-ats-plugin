@@ -1,9 +1,9 @@
 namespace UI {
-    void FieldName(const string &in label, const int totalSize
+    void FieldName(const string &in label, const uint totalSize
 ) {
-        const int sz = totalSize * UI::GetScale();
+        const auto sz = uint(totalSize * UI::GetScale());
         // UI::AlignTextToFramePadding();
-        auto cur = UI::GetCursorPos();
+        const auto cur = UI::GetCursorPos();
         UI::Text(label);
         UI::SameLine();
         if (UI::GetCursorPos().x > cur.x + totalSize) return;
@@ -23,7 +23,7 @@ namespace UI {
 
     void BeginField(const int totalSize) {
         const int sz = totalSize;
-        auto cur = UI::GetCursorPos();
+        const auto cur = UI::GetCursorPos();
         g_fieldStack.InsertLast(Field(cur, sz));
     }
 

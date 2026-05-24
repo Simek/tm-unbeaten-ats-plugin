@@ -1,5 +1,7 @@
 bool UserHasPermissions = false;
 
+string g_currentUserUid = "";
+
 void Main() {
     UserHasPermissions = Permissions::PlayLocalMap();
     if (!UserHasPermissions) {
@@ -14,6 +16,11 @@ void Main() {
     startnew(GetAuthorLoginLoop);
     startnew(GetWsidLoop);
     startnew(MapMonitorCheckIfUserIsTrusted);
+    startnew(GridMode::UpdateGridModeLoop);
+    startnew(GridMode::RestoreGrid);
+    startnew(Image::Downloader::Run);
+    startnew(UpdateCurrentMapUid);
+    g_currentUserUid = NadeoServices::GetAccountID();
 }
 
 void OnDestroyed() { Unload(); }
@@ -31,11 +38,22 @@ void MapMonitorCheckIfUserIsTrusted() {
 }
 
 void Render() {
+    if (!UserHasPermissions) return;
+
+    if (GridMode::g_currentGrid !is null) {
+       GridMode::g_currentGrid.Draw(isFullGrid: false);
+       GridMode::g_currentGrid.DrawChat();
+       GridMode::g_currentGrid.DrawPlayers();
+    }
 }
 
 void RenderInterface() {
     if (!UserHasPermissions) return;
     UI_Main_Render();
+
+    if (GridMode::g_currentGrid !is null) {
+       GridMode::g_currentGrid.Draw(isFullGrid: true);
+    }
 }
 
 /** Render function called every frame intended only for menu items in `UI`. */

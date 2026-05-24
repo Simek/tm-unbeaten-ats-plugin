@@ -99,6 +99,62 @@ namespace MapMonitor {
         return HttpRequest(MM_API_ROOT, "/tmx/recently_beaten_ats").Run();
     }
 
+    Json::Value@ GetMapsInfo(string[]@ &in uids) {
+        return HttpRequest(MM_API_ROOT, "/tmx/maps_info", method: Net::HttpMethod::Post, payload: uids.ToJson()).Run();
+    }
+
+    Json::Value@ GetGrid(const string &in id) {
+        return HttpRequest(MM_API_ROOT, "/grids/" + id).Run();
+    }
+
+    Json::Value@ GetGridPlayers(const string &in id) {
+        return HttpRequest(MM_API_ROOT, "/grids/" + id + "/players").Run();
+    }
+
+    Json::Value@ GetGridUpdatedAfter(const string &in id, const int stamp) {
+        return HttpRequest(MM_API_ROOT, "/grids/" + id + "?updatedAfter=" + stamp).Run();
+    }
+
+    Json::Value@ GetGridWithMaps(const string &in id) {
+        return HttpRequest(MM_API_ROOT, "/grids/" + id + "/with-maps").Run();
+    }
+
+    Json::Value@ GetActiveGrids() {
+        return HttpRequest(MM_API_ROOT, "/grids/active").Run();
+    }
+
+    Json::Value@ GetGridsBy(const string &in userId) {
+        return HttpRequest(MM_API_ROOT, "/grids/expired/" + userId).Run();
+    }
+
+    Json::Value@ PublishGrid(string[]@ &in ids, const string &in name, uint size) {
+        Json::Value@ payload = Json::Object();
+        payload["mapIds"] = ids.ToJson();
+        payload["name"] = name;
+        payload["size"] = size;
+        return HttpRequest(MM_API_ROOT, "/grids", method: Net::HttpMethod::Post, payload: payload).WithAuth(GetAuthToken()).Run();
+    }
+
+    Json::Value@ PostMessage(const string &in id, const string &in message) {
+        return HttpRequest(MM_API_ROOT, "/grids/" + id + "/messages", method: Net::HttpMethod::Post, payload: message).WithAuth(GetAuthToken()).Run();
+    }
+
+    Json::Value@ PingConnectedGrid(const string &in id) {
+        return HttpRequest(MM_API_ROOT, "/grids/" + id + "/ping-connected", method: Net::HttpMethod::Post).WithAuth(GetAuthToken()).Run();
+    }
+
+    Json::Value@ PingConnectedGridAndMap(const string &in id, const string &in mapUid) {
+        return HttpRequest(MM_API_ROOT, "/grids/" + id + "/ping-connected?mapUid=" + mapUid, method: Net::HttpMethod::Post).WithAuth(GetAuthToken()).Run();
+    }
+
+    Json::Value@ PingDisconnectedGrid(const string &in id) {
+        return HttpRequest(MM_API_ROOT, "/grids/" + id + "/ping-disconnected", method: Net::HttpMethod::Post).WithAuth(GetAuthToken()).Run();
+    }
+
+    Json::Value@ GridReplaceMaps(const string &in id, string[]@ &in ids) {
+        return HttpRequest(MM_API_ROOT, "/grids/" + id + "/maps", method: Net::HttpMethod::Post, payload: ids.ToJson()).WithAuth(GetAuthToken()).Run();
+    }
+
     void NotifyMapBeaten(const string &in TrackUid) {
         if (S_API_Choice != UnbeatenATsAPI::Teggots_API) return;
         HttpRequest(MM_API_ROOT, "/maps/" + TrackUid + "/notify").Start().Wait();
@@ -128,6 +184,10 @@ namespace MapMonitor {
         return MM_API_ROOT + "/maps/download/" + TrackID + "?timestamp=" + Time::Now;
     }
 
+    string MapThumbnailUrl(int TrackID) {
+        return MM_API_ROOT + "/maps/"+ TrackID + "/thumbnail";
+    }
+
     bool g_mmAuthTokenIsLoading = false;
     string g_mmAuthToken = "";
 
@@ -153,6 +213,7 @@ namespace MapMonitor {
         trace("Getting map-monitor token");
         auto mmTokenRes = AuthMapMonitor(tokenTask.Token());
         g_mmAuthToken = mmTokenRes.Get("token");
+        // warn("mmTokenRes.Get(\"token\") failed " + getExceptionInfo());
         g_mmAuthTokenIsLoading = false;
         return g_mmAuthToken;
     }

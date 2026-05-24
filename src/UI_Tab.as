@@ -1,3 +1,5 @@
+string g_setSelectedTab = "";
+
 class Tab {
     string idNonce = "tab-" + Math::Rand(0, TWO_BILLION);
 
@@ -40,9 +42,15 @@ class Tab {
     }
 
     int get_TabFlags() {
-        return UI::TabItemFlags::NoCloseWithMiddleMouseButton
+        uint flags =
+              UI::TabItemFlags::NoCloseWithMiddleMouseButton
             | UI::TabItemFlags::NoReorder
             ;
+        if (tabName == g_setSelectedTab) {
+           flags |= UI::TabItemFlags::SetSelected;
+           g_setSelectedTab = "";
+        }
+        return flags;
     }
 
     int get_WindowFlags() {

@@ -63,7 +63,7 @@ class UnbeatenLB {
         scoreToRank.Resize(maxScore + 1);
         // populate s->rank array
         auto keys = scoreToRankJ.GetKeys();
-        for (int i = 0; i < keys.Length; i++) {
+        for (uint i = 0; i < keys.Length; i++) {
             auto k = keys[i];
             int score = Text::ParseInt(k);
             int rank = scoreToRankJ[k][0];
@@ -72,7 +72,7 @@ class UnbeatenLB {
         }
         yield();
         // populate top 100 and lookup
-        for (int i = 0; i < playersJ.Length; i++) {
+        for (uint i = 0; i < playersJ.Length; i++) {
             int score = playersJ[i][1];
             LbPlayer@ p;
             if (i < 100) {
@@ -122,7 +122,7 @@ class LbPlayer {
 
     LbPlayer() {}
 
-    LbPlayer(string wsid, int score, int rank) {
+    LbPlayer(const string &in wsid, int score, int rank) {
         this.wsid = wsid;
         this.score = score;
         this.rank = rank;
