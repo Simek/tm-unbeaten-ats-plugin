@@ -43,8 +43,8 @@ string APIChoiceToBaseURL(UnbeatenATsAPI choice) {
 #if RELEASE
     if (choice == UnbeatenATsAPI::Teggots_API) return "https://map-monitor.teggot.name";
 #else
-    // if (choice == UnbeatenATsAPI::Teggots_API) return "https://map-monitor.teggot.name";
-    if (choice == UnbeatenATsAPI::Teggots_API) return "http://localhost:8081";
+    if (choice == UnbeatenATsAPI::Teggots_API) return "https://map-monitor.teggot.name";
+    // if (choice == UnbeatenATsAPI::Teggots_API) return "http://localhost:8081";
 #endif
     throw("unknown api choice: " + tostring(choice));
     return "";

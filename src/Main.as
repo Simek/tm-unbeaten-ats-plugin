@@ -41,6 +41,7 @@ void Render() {
     if (!UserHasPermissions) return;
 
     if (GridMode::g_currentGrid !is null) {
+       GridMode::g_currentGrid.Draw(isFullGrid: true);
        GridMode::g_currentGrid.Draw(isFullGrid: false);
        GridMode::g_currentGrid.DrawChat();
        GridMode::g_currentGrid.DrawPlayers();
@@ -50,10 +51,6 @@ void Render() {
 void RenderInterface() {
     if (!UserHasPermissions) return;
     UI_Main_Render();
-
-    if (GridMode::g_currentGrid !is null) {
-       GridMode::g_currentGrid.Draw(isFullGrid: true);
-    }
 }
 
 /** Render function called every frame intended only for menu items in `UI`. */

@@ -1595,6 +1595,9 @@ class UnbeatenATMap {
             if (UI::MenuItem("Copy TMX id##" + TrackID)) {
                 IO::SetClipboard(tostring(TrackID));
             }
+            if (UI::MenuItem("Copy UID##" + TrackID)) {
+                IO::SetClipboard(TrackUID);
+            }
             if (UI::MenuItem("Open in editor##" + TrackID)) {
                 startnew(CoroutineFunc(OnClickEditMapCoro));
             }

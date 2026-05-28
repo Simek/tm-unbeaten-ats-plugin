@@ -872,6 +872,8 @@ namespace GridMode {
                 UI::End();
             }
 
+            const auto controlButtonSize = vec2(100 * UI::GetScale(), 0);
+
             if (!isFullGrid && gridRendered && CreatedTimestamp != -1) {
                 vec4 timerRect;
                 {
@@ -888,9 +890,9 @@ namespace GridMode {
                     UI::PopFontSize();
                     UI::PopFont();
                     UI::PopStyleColor();
-                    if (g_fullGridShow && UI::Button("Hide full grid")) {
+                    if (g_fullGridShow && UI::Button("Hide full grid", controlButtonSize)) {
                         g_fullGridShow = false;
-                    } else if (!g_fullGridShow && UI::Button("Show full grid")) {
+                    } else if (!g_fullGridShow && UI::Button("Show full grid", controlButtonSize)) {
                         g_fullGridShow = true;
                     }
                     // UI::SameLine();
@@ -900,9 +902,9 @@ namespace GridMode {
                     //    g_showPlayersWindow = true;
                     // }
                     UI::SameLine();
-                    if (S_showChat && UI::Button("Hide chat")) {
+                    if (S_showChat && UI::Button("Hide chat", controlButtonSize)) {
                         S_showChat = false;
-                    } else if (!S_showChat && UI::Button("Show chat" + (newMessages ? " \\$fe1" + Icons::ArrowCircleDown + "" : ""))) {
+                    } else if (!S_showChat && UI::Button("Show chat" + (newMessages ? " \\$fe1" : ""), controlButtonSize)) {
                         S_showChat = true;
                     }
                     if (newMessages) {
@@ -910,16 +912,19 @@ namespace GridMode {
                     }
 
                     // UI::SetCursorPos(UI::GetCursorPos() + vec2(60 * UI::GetScale(), 0));
-                    if (!g_rerollMode && UI::ButtonColored("Reroll map", 180./360., 1., 0.45)) {
-                        if (AuthorUid == g_currentUserUid) g_rerollMode = true;
-                    } else if (g_rerollMode && UI::Button("Cancel reroll")) {
+                    if (!g_rerollMode && UI::ButtonColored("Reroll map", 180./360., 1., 0.45, size: controlButtonSize)) {
+                        // if (AuthorUid == g_currentUserUid) {
+                            g_rerollMode = true;
+                            g_fullGridShow = true;
+                        // }
+                    } else if (g_rerollMode && UI::ButtonColored("Cancel reroll", .0, 1, 0.5, size: controlButtonSize)) {
                         g_rerollMode = false;
                     }
                     if (AuthorUid != g_currentUserUid) {
                        AddSimpleTooltip("Only grid creator can reroll maps.");
                     }
                     UI::SameLine();
-                    if (UI::ButtonColored("Leave grid", .0, 1, 0.5)) {
+                    if (UI::ButtonColored("Leave grid", .0, 1, 0.5, size: controlButtonSize)) {
                         Leave();
                     }
 
