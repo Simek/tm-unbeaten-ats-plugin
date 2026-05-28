@@ -1594,9 +1594,11 @@ class UnbeatenATMap {
             }
             if (UI::MenuItem("Copy TMX id##" + TrackID)) {
                 IO::SetClipboard(tostring(TrackID));
+                Notify("TMX id was copied into clipboard");
             }
             if (UI::MenuItem("Copy UID##" + TrackID)) {
                 IO::SetClipboard(TrackUID);
+                Notify("Map UID was copied into clipboard");
             }
             if (UI::MenuItem("Open in editor##" + TrackID)) {
                 startnew(CoroutineFunc(OnClickEditMapCoro));
@@ -1608,6 +1610,7 @@ class UnbeatenATMap {
                 UI::BeginDisabled(Validation is null || Validation.ValidationUrl == "");
                 if (UI::MenuItem("Copy validation ghost URL##" + TrackID)) {
                     IO::SetClipboard(Validation.ValidationUrl);
+                    Notify("Validation ghost url was copied into clipboard");
                 }
                 UI::EndDisabled();
             }

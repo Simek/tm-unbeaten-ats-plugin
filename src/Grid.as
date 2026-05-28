@@ -913,10 +913,10 @@ namespace GridMode {
 
                     // UI::SetCursorPos(UI::GetCursorPos() + vec2(60 * UI::GetScale(), 0));
                     if (!g_rerollMode && UI::ButtonColored("Reroll map", 180./360., 1., 0.45, size: controlButtonSize)) {
-                        // if (AuthorUid == g_currentUserUid) {
+                        if (AuthorUid == g_currentUserUid) {
                             g_rerollMode = true;
                             g_fullGridShow = true;
-                        // }
+                        }
                     } else if (g_rerollMode && UI::ButtonColored("Cancel reroll", .0, 1, 0.5, size: controlButtonSize)) {
                         g_rerollMode = false;
                     }
@@ -984,6 +984,7 @@ namespace GridMode {
                                 ShowSimpleTooltip(Icons::Kenney::MouseLeftButton + " LMB to copy message text " + Icons::Clipboard);
                                 if (UI::IsMouseClicked(UI::MouseButton::Left)) {
                                     IO::SetClipboard(msg.Message);
+                                    Notify("Message was copied into clipboard");
                                 }
                             }
                         }

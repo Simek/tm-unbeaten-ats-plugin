@@ -71,8 +71,6 @@ void AwaitReturnToMenu() {
     }
 }
 
-
-
 shared void Notify(const string &in msg) {
     UI::ShowNotification(Meta::ExecutingPlugin().Name, msg);
     trace("Notified: " + msg);

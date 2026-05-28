@@ -675,7 +675,8 @@ class GridModeTab : Tab {
                     UI::EndDisabled();
                     UI::TableNextColumn();
                     if (UI::Button(grid.Id + "##" + i)) {
-                       IO::SetClipboard(grid.Id);
+                        IO::SetClipboard(grid.Id);
+                        Notify("Grid code was copied into clipboard");
                     }
                     AddSimpleTooltip("Copy grid code");
                     UI::TableNextColumn();
