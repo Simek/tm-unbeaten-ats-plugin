@@ -40,11 +40,8 @@ void MapMonitorCheckIfUserIsTrusted() {
 void Render() {
     if (!UserHasPermissions) return;
 
-    if (GridMode::g_currentGrid !is null) {
-       GridMode::g_currentGrid.Draw(isFullGrid: true);
-       GridMode::g_currentGrid.Draw(isFullGrid: false);
-       GridMode::g_currentGrid.DrawChat();
-       GridMode::g_currentGrid.DrawPlayers();
+    if (GridMode::g_currentGrid !is null && (UI::IsGameUIVisible() ? true : !GridMode::S_hideGridsWithHUDOff)) {
+       GridMode::g_currentGrid.Render();
     }
 }
 

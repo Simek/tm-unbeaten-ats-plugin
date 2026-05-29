@@ -73,6 +73,7 @@ class MapRecord {
             if (map.TMObjective_AuthorTime < Score) return;
         }
 
+        GridMode::MapBeaten(MapUid);
         MapMonitor::NotifyMapBeaten(MapUid);
     }
 }

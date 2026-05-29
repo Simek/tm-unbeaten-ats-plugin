@@ -1,4 +1,10 @@
 namespace GridMode {
+    [Setting category="UI" name="Use compact small grid" description="Hides timer and buttons in small grid when f3 is not enabled"]
+    bool S_hideSmallGridInfo = false;
+
+    [Setting category="UI" name="Hide grids with HUD off" description="Whenever you disable HUD, all grids will be hidden too"]
+    bool S_hideGridsWithHUDOff = true;
+
     [Setting hidden]
     int S_chatHeight = 300;
 
@@ -30,7 +36,7 @@ namespace GridMode {
     const string[] LETTERS = {"A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W"};
 
     string MapCoordinates(uint col, uint row) {
-        return LETTERS[row] + (col + 1);
+        return LETTERS[col] + (row + 1);
     }
 
     dictionary g_previewsUid = {};
@@ -51,13 +57,19 @@ namespace GridMode {
         startnew(CoroutineFunc(DoLoadActiveGrids));
     }
 
+    void MapBeaten(const string &in MapUid) {
+        if (g_currentGrid !is null) {
+            startnew(CoroutineFuncUserdataString(g_currentGrid.OnMapBeaten), MapUid);
+        }
+    }
+
     void DoLoadActiveGrids() {
         auto res = MapMonitor::GetActiveGrids();
         // trace(Json::Write(res));
         if (!Json::IsNull(res)) {
             Grids = {};
             for (uint i = 0; i < res.Length; i++) {
-                auto grid = GridMode::GridFromJson(res[i]["grid"], loadPlayersInfo: false);
+                auto grid = GridMode::GridFromJson(res[i]["grid"]);
                 if (grid is null) continue;
                 Grids.InsertLast(grid);
                 g_playerCount[grid.Id] = int(res[i]["playersCount"]);
@@ -79,7 +91,7 @@ namespace GridMode {
         if (!Json::IsNull(res)) {
             MyGrids = {};
             for (uint i = 0; i < res.Length; i++) {
-                auto grid = GridMode::GridFromJson(res[i], loadPlayersInfo: false);
+                auto grid = GridMode::GridFromJson(res[i]);
                 if (grid is null) continue;
                 MyGrids.InsertLast(grid);
             }
@@ -100,21 +112,21 @@ namespace GridMode {
             const auto mapsJ = res["maps"];
 
             LoadMapsInfo(mapsJ);
-            return GridFromJson(gridJ, loadPlayersInfo: true);
+            return GridFromJson(gridJ);
         } catch {
            warn("FetchGrid err: " + getExceptionInfo());
         }
         return null;
     }
 
-    Grid@ GridFromJson(Json::Value@ &in gridJ, bool loadPlayersInfo = false) {
+    Grid@ GridFromJson(Json::Value@ &in gridJ) {
         if (Json::IsNull(gridJ)) return null;
         string[] maps = {};
         for (uint i = 0; i < gridJ["mapUids"].Length; i++) {
             maps.InsertLast(gridJ["mapUids"][i]);
         }
         const auto grid = Grid(maps, gridJ["size"]);
-        grid.PopulateGridData(gridJ, loadPlayersInfo);
+        grid.PopulateGridData(gridJ);
         return grid;
     }
 
@@ -294,13 +306,22 @@ namespace GridMode {
             startnew(CoroutineFunc(DoPublish));
         }
 
+        void OnMapBeaten(const string &in MapUid) {
+            if (Grid.Find(MapUid) == -1) return;
+            for (int i = 0; i < 3; i++) {
+                RefreshInProgress = true;
+                DoRefreshMaps();
+                yield(1000);
+            }
+        }
+
         void DoPublish() {
             try {
                 const auto gridJ = MapMonitor::PublishGrid(Grid, Name, Size);
                 if (Json::IsNull(gridJ)) {
                     NotifyError("Failed to publish grid");
                 } else {
-                    PopulateGridData(gridJ, loadPlayersInfo: true);
+                    PopulateGridData(gridJ);
                     Open();
                     LoadActiveGrids();
                     LoadMyGrids();
@@ -349,7 +370,7 @@ namespace GridMode {
             PlayersLastRefresh = Time::Now;
         }
 
-        void PopulateGridData(Json::Value@ &in gridJ, bool loadPlayersInfo = false) {
+        void PopulateGridData(Json::Value@ &in gridJ) {
             string[] maps = {};
             for (uint i = 0; i < gridJ["mapUids"].Length; i++) {
                 const auto newUid = string(gridJ["mapUids"][i]);
@@ -515,7 +536,7 @@ namespace GridMode {
                 const auto gridJ = MapMonitor::GetGridUpdatedAfter(Id, UpdatedTimestamp + 1);
                 // trace("MapMonitor::GetGridUpdatedAfter: " + Json::Write(gridJ));
                 if (!Json::IsNull(gridJ)) {
-                    PopulateGridData(gridJ, loadPlayersInfo: true);
+                    PopulateGridData(gridJ);
                     startnew(CoroutineFunc(FetchUnknownMaps));
                 }
                 // trace("GetGridUpdatedAfter took: " + (float(Time::Now - now) / 1000) + "s");
@@ -545,7 +566,7 @@ namespace GridMode {
         }
 
         void RerollMap() {
-            for (int i = 0; i < 20; i++) {
+            for (int retry = 0; retry < 20; retry++) {
                 auto ix = Math::Rand(0, g_UnbeatenATs.filteredMaps.Length);
                 UnbeatenATMap@ newMap = g_UnbeatenATs.filteredMaps[ix];
                 if (Grid.Find(newMap.TrackUID) >= 0) continue;
@@ -575,6 +596,13 @@ namespace GridMode {
                 }
             }
             NotifyError("Failed to reroll map; it seems like mappool is too little.");
+        }
+
+        void Render() {
+            Draw(isFullGrid: true);
+            Draw(isFullGrid: false);
+            DrawChat();
+            DrawPlayers();
         }
 
         void Draw(bool isFullGrid) {
@@ -695,9 +723,9 @@ namespace GridMode {
                             if (row == 0 && col == 0) {
                                 drawList.AddText(cellPos + vec2(2, 0), vec4(1), "A1");
                             } else if (row == 0) {
-                                drawList.AddText(cellPos + vec2(2, 0), vec4(1), tostring(col + 1));
+                                drawList.AddText(cellPos + vec2(2, 0), vec4(1), LETTERS[col]);
                             } else if (col == 0) {
-                                drawList.AddText(cellPos + vec2(2, 0), vec4(1), LETTERS[row]);
+                                drawList.AddText(cellPos + vec2(2, 0), vec4(1), tostring(row + 1));
                             }
                         }
 
@@ -773,27 +801,25 @@ namespace GridMode {
 
                             if (g_mapPlayers.Exists(mapUid)) {
                                 const string[]@ players = cast<string[]@>(g_mapPlayers[mapUid]);
-                                UI::FieldName("\\$777Active Players #:", LabelWidth);
-                                UI::Text(tostring(players.Length));
+                                if (players.Length > 0) {
+                                    UI::FieldName("\\$777Active Players #:", LabelWidth);
+                                    UI::Text(tostring(players.Length));
 
-                                UI::FieldName("\\$777Active Players:", LabelWidth);
-                                if (players.Length == 0) {
-                                    UI::Text("-");
-                                } else {
-                                    string label = "";
-                                    for (uint i = 0; i < players.Length; i++) {
-                                        label += GetDisplayNameForWsid(players[i]);
-                                        if (UI::MeasureString(label).x > 200) break;
+                                    UI::FieldName("\\$777Active Players:", LabelWidth);
+                                    if (players.Length == 0) {
+                                        UI::Text("-");
+                                    } else {
+                                        
+                                        string label = "";
+                                        for (uint i = 0; i < players.Length; i++) {
+                                            if (i > 0) label += ", ";
+                                            label += GetDisplayNameForWsid(players[i]);
+                                            if (UI::MeasureString(label).x > 200) break;
+                                        }
+                                        UI::Text(TruncatedText(label, 200));
                                     }
-                                    UI::Text(TruncatedText(label, 200));
                                 }
-                            } else {
-                                UI::FieldName("\\$777Active Players:", LabelWidth);
-                                UI::Text("\\$777(?)");
                             }
-
-                            UI::FieldName("\\$777Played:", LabelWidth);
-                            UI::Text("?");
 
                             if (map.Reported.Length > 0) {
                                 UI::Separator();
@@ -847,12 +873,11 @@ namespace GridMode {
                             UI::EndTooltip();
                         }
 
-                        // if (isFullGrid || isHovering) {
                         if (isFullGrid) {
                             UI::PushFontSize(
                                 Math::Min(
-                                    25,
-                                    Math::Max(15, GridSize.x / 30)
+                                    20,
+                                    Math::Max(10, GridSize.x / 30)
                                 )
                             );
                             const auto textSz = UI::MeasureString("T");
@@ -866,6 +891,32 @@ namespace GridMode {
                             drawList.PopClipRect();
                             UI::PopFontSize();
                         }
+                        if (isFullGrid || isHovering) {
+                            if (g_mapPlayers.Exists(mapUid)) {
+                                const string[]@ players = cast<string[]@>(g_mapPlayers[mapUid]);
+                                if (players.Length > 0) {
+                                    const string playersCount = tostring(players.Length);
+                                    // UI::PushFontSize(UI::GetFontSize() - 1);
+                                    UI::PushFontSize(
+                                        Math::Min(
+                                            20,
+                                            Math::Max(10, GridSize.x / 30)
+                                        )
+                                    );
+                                    const auto textSz = UI::MeasureString(playersCount);
+                                    const auto countPos = cellPos + cellSz - textSz - vec2(2, 1);
+                                    drawList.PushClipRect(cellRect);
+                                    drawList.AddRectFilled(
+                                        vec4(countPos - vec2(2, 1), vec2(cellSz.x + 10, textSz.y + 10)),
+                                        vec4(0,0,0,1)
+                                    );
+                                    drawList.AddText(countPos, vec4(.1, 1., .1, 1), playersCount);
+                                    drawList.PopClipRect();
+                                    UI::PopFontSize();
+                                }
+                            }
+                        }
+
                     }
                 }
                 gridRendered = true;
@@ -874,7 +925,7 @@ namespace GridMode {
 
             const auto controlButtonSize = vec2(100 * UI::GetScale(), 0);
 
-            if (!isFullGrid && gridRendered && CreatedTimestamp != -1) {
+            if (!isFullGrid && gridRendered && CreatedTimestamp != -1 && (UI::IsOverlayShown() ? true : !S_hideSmallGridInfo)) {
                 vec4 timerRect;
                 {
                     UI::SetNextWindowSizeConstraints(100, 100, 2000, 2000);
@@ -947,8 +998,8 @@ namespace GridMode {
 
         void DrawChat() {
             if (!IsPublished()) return;
-            UI::SetNextWindowPos(S_chatWindow.x, S_chatWindow.y);
-            UI::SetNextWindowSize(S_chatWindow.z, S_chatWindow.w);
+            UI::SetNextWindowPos(int(S_chatWindow.x), int(S_chatWindow.y));
+            UI::SetNextWindowSize(int(S_chatWindow.z), int(S_chatWindow.w));
             if (S_showChat) {
                 UI::SetNextWindowSizeConstraints(100, 100, 2000, 2000);
                 if (UI::Begin("Chat of " + Name, S_showChat, UI::WindowFlags::NoBackground | UI::WindowFlags::NoCollapse)) {

@@ -620,15 +620,32 @@ class GridModeTab : Tab {
         }
         UI::EndDisabled();
         UI::EndDisabled();
+        UI::SameLine();
+        UI::BeginDisabled(GridMode::g_GridsListIsLoading || Time::Now - GridMode::g_GridsListLastRefresh < 2000);
+        if (UI::Button(Icons::Kenney::Reload + " Reload list")) {
+            GridMode::LoadActiveGrids();
+            GridMode::LoadMyGrids();
+        }
+        UI::EndDisabled();
 
         if (UI::BeginChild("public-grids")) {
             UI::BeginTabBar("grids-table");
             if (UI::BeginTabItem("Public grids", TabFlags)) {
-                DrawGrids("public grids", GridMode::Grids);
+                if (GridMode::g_GridsListIsLoading) {
+                    UI::AlignTextToFramePadding();
+                    UI::Text("reloading list");
+                } else {
+                    DrawGrids("public grids", GridMode::Grids);
+                }
                 UI::EndTabItem();
             }
             if (UI::BeginTabItem("My grids", TabFlags)) {
-                DrawGrids("my grids", GridMode::MyGrids);
+                if (GridMode::g_MyGridsListIsLoading) {
+                    UI::AlignTextToFramePadding();
+                    UI::Text("reloading list");
+                } else {
+                    DrawGrids("my grids", GridMode::MyGrids);
+                }
                 UI::EndTabItem();
             }
             UI::EndTabBar();

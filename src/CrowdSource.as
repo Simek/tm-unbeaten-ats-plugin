@@ -18,7 +18,7 @@ namespace CrowdSource {
         try {
             const string url = req.Url.SubStr(LB_Api.Length);
             
-            string[]@ matches = Regex::Match(url, """^([^/]+)/map/([^/]+)/top\??""");
+            string[]@ matches = Regex::Match(url, """^([^/]+)/map/([^/]+)/top(?:\?score=[\d]+)?""");
             if (matches.Length != 3) return true;
             if (matches[1] != "Personal_Best") return true;
             const string mapUid = matches[2];
