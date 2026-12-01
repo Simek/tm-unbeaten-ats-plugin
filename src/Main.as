@@ -20,6 +20,7 @@ void Main() {
     startnew(GridMode::RestoreGrid);
     startnew(Image::Downloader::Run);
     startnew(UpdateCurrentMapUid);
+    startnew(UpdateDailyChallenge);
     g_currentUserUid = NadeoServices::GetAccountID();
 }
 

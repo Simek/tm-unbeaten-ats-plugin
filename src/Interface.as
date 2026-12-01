@@ -217,6 +217,73 @@ void DrawRefreshButton() {
     UI::EndDisabled();
 }
 
+bool HasDailyChallenge() {
+    return g_DailyChallenge !is null && g_DailyChallenge.MapId > 0;
+}
+
+UnbeatenATMap@ FindDailyChallengeMap() {
+    if (!HasDailyChallenge() || g_UnbeatenATs is null) return null;
+
+    for (uint i = 0; i < g_UnbeatenATs.maps.Length; i++) {
+        auto map = g_UnbeatenATs.maps[i];
+        if (map !is null && map.TrackID == g_DailyChallenge.MapId) return map;
+    }
+
+    return null;
+}
+
+void DrawDailyChallengeActions(UnbeatenATMap@ map) {
+    const bool hasChallenge = HasDailyChallenge();
+    const bool isBeaten = map is null || map.IsBeaten;
+    const bool canPlay = hasChallenge && !isBeaten;
+    string label;
+    if (!hasChallenge) {
+        label = g_DailyChallenge !is null && g_DailyChallenge.Error.Length > 0 ? "Daily challenge unavailable" : "Daily challenge loading...";
+    } else if (isBeaten) {
+        label = "Daily challenge beaten";
+    } else {
+        label = Icons::Play + " Play daily challenge";
+    }
+
+    const string refreshLabel = Icons::Refresh + " Refresh";
+    const float framePadding = UI::GetStyleVarVec2(UI::StyleVar::FramePadding).x;
+    const float challengeControlWidth = UI::MeasureString(label).x + (canPlay ? framePadding * 2 : 0);
+    const float refreshButtonWidth = UI::MeasureString(refreshLabel).x + framePadding * 2;
+    const float actionSpacing = UI::GetStyleVarVec2(UI::StyleVar::ItemSpacing).x;
+    UI::SameLine(UI::GetCursorPos().x + UI::GetContentRegionAvail().x - challengeControlWidth - refreshButtonWidth - actionSpacing);
+
+    if (canPlay) {
+        UI::PushStyleColor(UI::Col::Button, vec4(.2, .7, .1, .5));
+        UI::PushStyleColor(UI::Col::ButtonActive, vec4(.2, .7, .1, .4));
+        UI::PushStyleColor(UI::Col::ButtonHovered, vec4(.2, .7, .1, .8));
+        if (UI::Button(label)) {
+            startnew(CoroutineFunc(PlayDailyChallenge));
+        }
+        UI::PopStyleColor(3);
+
+        string tooltip = map.Track_Name
+            + "\nTMX: " + map.TrackID
+            + "\nTags: " + map.TagNames
+            + "\nAT: " + Time::Format(map.AuthorTime);
+        AddSimpleTooltip(tooltip, 600);
+    } else {
+        UI::TextDisabled(label);
+        if (!hasChallenge && g_DailyChallenge !is null && g_DailyChallenge.Error.Length > 0) {
+            AddSimpleTooltip(g_DailyChallenge.Error, 600);
+        }
+    }
+
+    UI::SameLine();
+    if (UI::Button(refreshLabel)) g_DailyLeaderboard.StartRefreshData();
+}
+
+void PlayDailyChallenge() {
+    int mapId = g_DailyChallenge.MapId;
+    if (mapId <= 0) return;
+    MarkTrackPlayed(mapId);
+    LoadMapNow(MapMonitor::MapUrl(mapId));
+}
+
 void DrawLbRefreshButton() {
     UI::SameLine();
     UI::BeginDisabled(S_API_Choice == UnbeatenATsAPI::Teggots_API || g_UnbeatenATsLeaderboard.LoadingDoneTime + (5 * 60 * 1000) > int(Time::Now));
@@ -744,13 +811,22 @@ class DailyLeaderboardTab : Tab {
         UI::PushFontSize(UI::GetFontSize() * 1.15);
         UI::Text("Daily Challenge Leaderboard");
         UI::PopFontSize();
-        const string refreshLabel = Icons::Refresh + " Refresh";
-        const float refreshButtonWidth = UI::MeasureString(refreshLabel).x + UI::GetStyleVarVec2(UI::StyleVar::FramePadding).x * 2;
-        UI::SameLine(UI::GetCursorPos().x + UI::GetContentRegionAvail().x - refreshButtonWidth);
-        if (UI::Button(refreshLabel)) g_DailyLeaderboard.StartRefreshData();
+        DrawDailyChallengeActions(FindDailyChallengeMap());
         int rank = g_DailyLeaderboard.GetPlayerRank(NadeoServices::GetAccountID());
         UI::AlignTextToFramePadding();
-        UI::Text("Number of Players: " + g_DailyLeaderboard.players.Length + "  •  Your Rank: " + (rank < 0 ? "N/A" : "#" + rank));
+
+        UI::Text("Number of Players: " + g_DailyLeaderboard.players.Length);
+        UI::SameLine();
+        UI::TextDisabled("•");
+        UI::SameLine();
+        UI::Text("Your Rank:");
+        UI::SameLine();
+
+        if (rank < 0) {
+          UI::TextDisabled("N/A");
+        } else {
+          UI::Text("#" + rank);
+        }
 
         UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.25, .25, .25, .5));
         if (UI::BeginChild("daily-challenge-leaderboard-table")) {
