@@ -47,6 +47,7 @@ class TabGroup {
         UI::PushStyleColor(UI::Col::TabHovered, vec4(.376, .216, .655, 1));
         UI::PushStyleColor(UI::Col::TabSelected, vec4(.376, .216, .655, .5));
         for (uint i = 0; i < tabs.Length; i++) {
+            if (!tabs[i].IsVisible) continue;
             tabs[i].DrawTab();
         }
         UI::PopStyleColor();

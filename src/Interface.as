@@ -56,6 +56,7 @@ TabGroup@ CreateRootTabGroup() {
     MapInfoTab(root);
     TogetherTab(root);
     LeaderboardTab(root);
+    DailyLeaderboardTab(root);
     AboutTab(root);
     return root;
 }
@@ -401,15 +402,12 @@ class LeaderboardTab : Tab {
         super(parent, "Leaderboard", "");
     }
 
+    bool get_IsVisible() override property {
+        return S_API_Choice == UnbeatenATsAPI::XertroVs_API;
+    }
+
     void DrawInner() override {
         DrawOldAPIWarning();
-        if (S_API_Choice == UnbeatenATsAPI::XertroVs_API) {
-            UI::TextWrapped("\\$f60NOTE: Leaderboard is not supported on Teggots API");
-        }
-        if (S_API_Choice == UnbeatenATsAPI::Teggots_API) {
-            UI::TextWrapped("\\$f60NOTE: Leaderboard is not supported on Teggots API.\nCurrently, there are no plans to reimplement it, but maybe that will change in the future.");
-            return;
-        }
         if (g_UnbeatenATsLeaderboard is null) {
             startnew(GetUnbeatenLeaderboard);
             UI::Text("Loading Unbeaten ATs Leaderboard...");
@@ -714,6 +712,69 @@ class GridModeTab : Tab {
     }
 }
 
+
+class DailyLeaderboardTab : Tab {
+    DailyLeaderboardTab(TabGroup@ parent) {
+        super(parent, "Daily Leaderboard", "");
+    }
+
+    bool get_IsVisible() override property {
+        return S_API_Choice != UnbeatenATsAPI::XertroVs_API;
+    }
+
+    void DrawInner() override {
+        if (g_DailyLeaderboard is null) {
+            startnew(GetDailyLeaderboard);
+            UI::Text("Loading daily challenge leaderboard...");
+            return;
+        }
+
+        if (!g_DailyLeaderboard.LoadingDone) {
+            UI::Text("Loading daily challenge leaderboard...");
+            return;
+        }
+
+        if (g_DailyLeaderboard.Error.Length > 0) {
+            UI::TextWrapped(g_DailyLeaderboard.Error);
+            if (UI::Button("Retry")) g_DailyLeaderboard.StartRefreshData();
+            return;
+        }
+
+        UI::AlignTextToFramePadding();
+        UI::PushFontSize(UI::GetFontSize() * 1.15);
+        UI::Text("Daily Challenge Leaderboard");
+        UI::PopFontSize();
+        const string refreshLabel = Icons::Refresh + " Refresh";
+        const float refreshButtonWidth = UI::MeasureString(refreshLabel).x + UI::GetStyleVarVec2(UI::StyleVar::FramePadding).x * 2;
+        UI::SameLine(UI::GetCursorPos().x + UI::GetContentRegionAvail().x - refreshButtonWidth);
+        if (UI::Button(refreshLabel)) g_DailyLeaderboard.StartRefreshData();
+        int rank = g_DailyLeaderboard.GetPlayerRank(NadeoServices::GetAccountID());
+        UI::AlignTextToFramePadding();
+        UI::Text("Number of Players: " + g_DailyLeaderboard.players.Length + "  •  Your Rank: " + (rank < 0 ? "N/A" : "#" + rank));
+
+        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.25, .25, .25, .5));
+        if (UI::BeginChild("daily-challenge-leaderboard-table")) {
+            if (UI::BeginTable("daily-challenge-leaderboard", 6, UI::TableFlags::SizingStretchProp | UI::TableFlags::Resizable | UI::TableFlags::RowBg | UI::TableFlags::ScrollY)) {
+                UI::TableSetupColumn("Rank", UI::TableColumnFlags::WidthFixed, 50);
+                UI::TableSetupColumn("Records", UI::TableColumnFlags::WidthFixed, 60);
+                UI::TableSetupColumn("Player", UI::TableColumnFlags::WidthStretch);
+                UI::TableSetupColumn("Country", UI::TableColumnFlags::WidthFixed, 140);
+                UI::TableSetupColumn("Last Record", UI::TableColumnFlags::WidthFixed, 100);
+                UI::TableSetupColumn("Profile", UI::TableColumnFlags::WidthFixed, 50);
+                UI::TableSetupScrollFreeze(0, 1);
+                UI::TableHeadersRow();
+
+                for (uint i = 0; i < g_DailyLeaderboard.players.Length; i++) {
+                    g_DailyLeaderboard.players[i].DrawRow(int(i) + 1);
+                }
+
+                UI::EndTable();
+            }
+        }
+        UI::EndChild();
+        UI::PopStyleColor();
+    }
+}
 
 class AboutTab : Tab {
     AboutTab(TabGroup@ parent) {
@@ -1028,4 +1089,3 @@ namespace MapNotesDialog {
         }
     }
 }
-

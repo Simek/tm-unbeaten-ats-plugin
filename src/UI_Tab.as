@@ -17,6 +17,7 @@ class Tab {
     bool removable = false;
     bool canPopOut = false;
     bool tabOpen = true;
+    bool get_IsVisible() { return true; }
     bool get_windowOpen() { return !tabOpen; }
     void set_windowOpen(bool value) { tabOpen = !value; }
     bool expandWindowNextFrame = false;
