@@ -23,12 +23,12 @@ string DailyLeaderboardFormatDate(const int64 dateKey, const string &in date) {
 }
 
 string DailyLeaderboardCountry(Json::Value@ player) {
-    if (player is null || !player.HasKey("trophies")) return "Unknown";
+    if (Json::IsNull(player) || !player.HasKey("trophies")) return "Unknown";
     auto trophies = player["trophies"];
     if (!trophies.HasKey("zone")) return "Unknown";
 
     auto zone = trophies["zone"];
-    while (zone !is null && zone.HasKey("parent")) {
+    while (!Json::IsNull(zone) && zone.HasKey("parent")) {
         auto parent = zone["parent"];
         if (parent.Get("name", "") == "United Kingdom") {
             return zone.Get("name", "Unknown");
@@ -38,14 +38,14 @@ string DailyLeaderboardCountry(Json::Value@ player) {
         }
         if (parent.HasKey("parent")) {
             auto grandparent = parent["parent"];
-            if (grandparent !is null && grandparent.Get("name", "") == "World") {
+            if (!Json::IsNull(grandparent) && grandparent.Get("name", "") == "World") {
                 return zone.Get("name", "Unknown");
             }
         }
         @zone = parent;
     }
 
-    return zone is null ? "Unknown" : zone.Get("name", "Unknown");
+    return Json::IsNull(zone) ? "Unknown" : zone.Get("name", "Unknown");
 }
 
 class DailyLeaderboard {
@@ -65,19 +65,17 @@ class DailyLeaderboard {
     }
 
     void RunGetData() {
-        auto req = PluginGetRequest("https://unbeaten.at/api/daily-challenge-leaderboard");
-        req.Start();
-        while (!req.Finished()) yield();
+        auto req = HttpRequest("https://unbeaten.at/api/daily-challenge-leaderboard").Start().Wait();
 
-        if (req.ResponseCode() != 200 || req.Error().Length > 0) {
-            Error = "Could not load the daily challenge leaderboard (HTTP " + req.ResponseCode() + "): " + req.Error();
+        if (req.Req.ResponseCode() != 200 || req.Req.Error().Length > 0) {
+            Error = "Could not load the daily challenge leaderboard (HTTP " + req.Req.ResponseCode() + "): " + req.Req.Error();
             warn(Error);
             LoadingDone = true;
             return;
         }
 
-        auto data = req.Json();
-        if (data is null) {
+        auto data = req.Req.Json();
+        if (Json::IsNull(data)) {
             Error = "The daily challenge leaderboard returned invalid JSON.";
             warn(Error);
             LoadingDone = true;
