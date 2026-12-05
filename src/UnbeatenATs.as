@@ -115,6 +115,7 @@ class UnbeatenATsData {
     int LoadingDoneTime = -1;
 
     UnbeatenATMap@[] maps;
+    dictionary mapsByTrackID;
     int legitMapsCount = 0;
     UnbeatenATMap@[] hiddenMaps;
     UnbeatenATMap@[] filteredMaps;
@@ -133,6 +134,7 @@ class UnbeatenATsData {
         doneLoading = false;
         doneLoadingRecent = false;
         maps = {};
+        mapsByTrackID = {};
         legitMapsCount = 0;
         keys = {};
         keysRB = {};
@@ -193,6 +195,8 @@ class UnbeatenATsData {
             if (map.IsHidden) hiddenMaps.InsertLast(@map);
             else {
                 maps.InsertLast(@map);
+                const string trackID = tostring(map.TrackID);
+                if (!mapsByTrackID.Exists(trackID)) mapsByTrackID[trackID] = @map;
                 if (map.Hints.Length == 0) legitMapsCount++;
             }
             if ((i+1) % 100 == 0) yield();
@@ -231,6 +235,13 @@ class UnbeatenATsData {
 
     bool get_LoadingDone() {
         return doneLoading && doneLoadingRecent;
+    }
+
+    UnbeatenATMap@ GetMapByTrackID(int trackID) {
+        if (trackID <= 0 || !LoadingDone) return null;
+        const string key = tostring(trackID);
+        if (!mapsByTrackID.Exists(key)) return null;
+        return cast<UnbeatenATMap@>(mapsByTrackID[key]);
     }
 
     bool hiddenFilters = false;

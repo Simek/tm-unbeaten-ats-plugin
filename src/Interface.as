@@ -221,17 +221,6 @@ bool HasDailyChallenge() {
     return g_DailyChallenge !is null && g_DailyChallenge.MapId > 0;
 }
 
-UnbeatenATMap@ FindDailyChallengeMap() {
-    if (!HasDailyChallenge() || g_UnbeatenATs is null) return null;
-
-    for (uint i = 0; i < g_UnbeatenATs.maps.Length; i++) {
-        auto map = g_UnbeatenATs.maps[i];
-        if (map !is null && map.TrackID == g_DailyChallenge.MapId) return map;
-    }
-
-    return null;
-}
-
 void DrawDailyChallengeActions(UnbeatenATMap@ map) {
     const bool hasChallenge = HasDailyChallenge();
     const bool isBeaten = map is null || map.IsBeaten;
@@ -811,7 +800,7 @@ class DailyLeaderboardTab : Tab {
         UI::PushFontSize(UI::GetFontSize() * 1.15);
         UI::Text("Daily Challenge Leaderboard");
         UI::PopFontSize();
-        DrawDailyChallengeActions(FindDailyChallengeMap());
+        DrawDailyChallengeActions(g_UnbeatenATs.GetMapByTrackID(g_DailyChallenge.MapId));
         int rank = g_DailyLeaderboard.GetPlayerRank(NadeoServices::GetAccountID());
         UI::AlignTextToFramePadding();
 
